@@ -31,6 +31,8 @@ export const Route = createFileRoute("/")({
 function Home() {
   const [project, setProject] = useState<KaraokeProject>(defaultProject());
   const [lyricsText, setLyricsText] = useState("");
+  const [exporting, setExporting] = useState(false);
+  const [progress, setProgress] = useState(0);
 
   const updateLines = (text: string) => {
     setLyricsText(text);
@@ -46,18 +48,29 @@ function Home() {
     setProject({ ...project, audioUrl: URL.createObjectURL(file) });
   };
 
-  const exportProject = () => {
-    const data = {
-      songName: project.songName,
-      artist: project.artist,
-      lines: project.lines,
-      style: project.style,
-    };
-    const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
-    a.download = `${project.songName || "karaoke"}.zkaraoke.json`;
-    a.click();
+  const handleExport = async () => {
+    if (!project.audioUrl) {
+      toast.error("Upload an audio file first");
+      return;
+    }
+    const unsynced = project.lines.some((l) => l.time === null);
+    if (project.lines.length > 0 && unsynced) {
+      const ok = confirm("Some lyrics aren't synced yet. Export anyway?");
+      if (!ok) return;
+    }
+    setExporting(true);
+    setProgress(0);
+    try {
+      const { ext } = await exportKaraokeVideo(project, {
+        onProgress: (p) => setProgress(p),
+      });
+      toast.success(`Exported .${ext} video — recording happens in real time.`);
+    } catch (err: any) {
+      toast.error(err?.message || "Export failed");
+    } finally {
+      setExporting(false);
+      setProgress(0);
+    }
   };
 
   return (
@@ -65,11 +78,13 @@ function Home() {
       <header className="border-b border-border/50 backdrop-blur-md sticky top-0 z-10 bg-background/60">
         <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-3">
           <Logo className="h-8 md:h-10" />
-          <Button onClick={exportProject} variant="ghost" size="sm" className="gap-2">
-            <Download className="size-4" /> Export
+          <Button onClick={handleExport} disabled={exporting} variant="default" size="sm" className="gap-2">
+            {exporting ? <Loader2 className="size-4 animate-spin" /> : <Download className="size-4" />}
+            {exporting ? `Recording ${Math.round(progress * 100)}%` : "Export MP4"}
           </Button>
         </div>
       </header>
+
 
       <main className="mx-auto max-w-7xl px-4 py-6 md:py-10">
         <div className="mb-8 text-center">
