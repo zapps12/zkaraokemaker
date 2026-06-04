@@ -14,6 +14,12 @@ const FONTS = [
   "'Impact', sans-serif",
   "'Courier New', monospace",
   "'Comic Sans MS', cursive",
+  "'Bebas Neue', sans-serif",
+  "'Gagalin', sans-serif",
+  "'LT Karaoke', sans-serif",
+  "'OpenDyslexic', sans-serif",
+  "'Twinkl', sans-serif",
+  "'Century Gothic', sans-serif",
 ];
 
 export function StylePanel({ project, setProject }: Props) {
