@@ -86,3 +86,15 @@
     transition: opacity 200ms ease, transform 300ms ease, color 200ms ease;
   }
 }
+
+@font-face{font-family:'Bebas Neue';src:url('/__l5e/assets-v1/cecd8c63-32a9-4a74-b45d-aff72c3afe6a/BebasNeue-Regular.ttf') format('truetype');font-display:swap;}
+@font-face{font-family:'Gagalin';src:url('/__l5e/assets-v1/73fa614a-fa98-4c02-ba71-0bfe1364bb3c/Gagalin-Regular.otf') format('opentype');font-display:swap;}
+@font-face{font-family:'LT Karaoke';src:url('/__l5e/assets-v1/51b0645b-ae9b-435c-bca5-e1ae4a380c6d/LTKaraoke-Light.ttf') format('truetype');font-weight:300;font-display:swap;}
+@font-face{font-family:'LT Karaoke';src:url('/__l5e/assets-v1/41b620b7-a413-4f14-b77d-b7a65d56dbd9/LTKaraoke-Regular.ttf') format('truetype');font-weight:400;font-display:swap;}
+@font-face{font-family:'LT Karaoke';src:url('/__l5e/assets-v1/3556edcb-6ef1-4325-8135-1839e11283e8/LTKaraoke-Medium.ttf') format('truetype');font-weight:500;font-display:swap;}
+@font-face{font-family:'LT Karaoke';src:url('/__l5e/assets-v1/6f9d30c1-b4a0-4cff-89cf-23f3a8d1c819/LTKaraoke-SemiBold.ttf') format('truetype');font-weight:600;font-display:swap;}
+@font-face{font-family:'LT Karaoke';src:url('/__l5e/assets-v1/fe6a15a7-3826-483c-9c6b-2249a7372789/LTKaraoke-Bold.ttf') format('truetype');font-weight:700;font-display:swap;}
+@font-face{font-family:'OpenDyslexic';src:url('/__l5e/assets-v1/79922c72-adbc-4e95-a635-0d040a9c1472/OpenDyslexic-Regular.otf') format('opentype');font-display:swap;}
+@font-face{font-family:'Twinkl';src:url('/__l5e/assets-v1/54c37222-bcc3-4622-99fd-5c8fe5961b4d/Twinkl.ttf') format('truetype');font-display:swap;}
+@font-face{font-family:'Century Gothic';src:url('/__l5e/assets-v1/e55843c3-ff50-417b-a48b-367e387f656a/centurygothic.ttf') format('truetype');font-display:swap;}
+
