@@ -1,29 +1,171 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { useState } from "react";
+import { Logo } from "@/components/Logo";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import { Button } from "@/components/ui/button";
+import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
+import { Upload, Music2, Download } from "lucide-react";
+import { KaraokePreview } from "@/components/KaraokePreview";
+import { LyricsSync } from "@/components/LyricsSync";
+import { StemMixer } from "@/components/StemMixer";
+import { BackgroundPicker } from "@/components/BackgroundPicker";
+import { StylePanel } from "@/components/StylePanel";
+import { defaultProject, type KaraokeProject } from "@/lib/karaoke-types";
 
 export const Route = createFileRoute("/")({
   head: () => ({
     meta: [
-      { title: "Your App" },
-      { name: "description", content: "Replace this with a one-sentence description of your app." },
-      { property: "og:title", content: "Your App" },
-      { property: "og:description", content: "Replace this with a one-sentence description of your app." },
+      { title: "ZKARAOKE Maker — Create karaoke videos free" },
+      { name: "description", content: "Sync lyrics to any song, customize the background, and mix vocals, backing, and instruments. Free karaoke video maker." },
+      { property: "og:title", content: "ZKARAOKE Maker" },
+      { property: "og:description", content: "Create custom karaoke videos with synced lyrics, custom backgrounds, and stem mixing." },
     ],
   }),
-  component: Index,
+  component: Home,
 });
 
-// IMPORTANT: Replace this placeholder. See ./README.md for routing conventions.
-function Index() {
+function Home() {
+  const [project, setProject] = useState<KaraokeProject>(defaultProject());
+  const [lyricsText, setLyricsText] = useState("");
+
+  const updateLines = (text: string) => {
+    setLyricsText(text);
+    const lines = text
+      .split("\n")
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .map((t) => ({ text: t, time: null as number | null }));
+    setProject({ ...project, lines });
+  };
+
+  const uploadAudio = (file: File) => {
+    setProject({ ...project, audioUrl: URL.createObjectURL(file) });
+  };
+
+  const exportProject = () => {
+    const data = {
+      songName: project.songName,
+      artist: project.artist,
+      lines: project.lines,
+      style: project.style,
+    };
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `${project.songName || "karaoke"}.zkaraoke.json`;
+    a.click();
+  };
+
   return (
-    <div
-      className="flex min-h-screen items-center justify-center"
-      style={{ backgroundColor: "#fcfbf8" }}
-    >
-      <img
-        data-lovable-blank-page-placeholder="REMOVE_THIS"
-        src="https://cdn.gpteng.co/blank-app-v1.svg"
-        alt="Your app will live here!"
-      />
+    <div className="min-h-screen">
+      <header className="border-b border-border/50 backdrop-blur-md sticky top-0 z-10 bg-background/60">
+        <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-3">
+          <Logo className="h-8 md:h-10" />
+          <Button onClick={exportProject} variant="ghost" size="sm" className="gap-2">
+            <Download className="size-4" /> Export
+          </Button>
+        </div>
+      </header>
+
+      <main className="mx-auto max-w-7xl px-4 py-6 md:py-10">
+        <div className="mb-8 text-center">
+          <h1 className="text-3xl md:text-5xl font-extrabold tracking-tight">
+            Make karaoke videos in <span className="text-gradient-brand">minutes</span>
+          </h1>
+          <p className="mt-3 text-muted-foreground max-w-2xl mx-auto">
+            Sync lyrics to your song, pick a custom background, and mix vocal, backing & instrument stems.
+          </p>
+        </div>
+
+        <div className="grid gap-6 lg:grid-cols-[1fr_420px]">
+          {/* Left: Preview */}
+          <div className="space-y-4">
+            <KaraokePreview project={project} />
+            <div className="rounded-xl border border-border bg-card/50 p-4">
+              <h3 className="font-semibold mb-3 flex items-center gap-2">
+                <Music2 className="size-4 text-primary" /> Sync lyrics
+              </h3>
+              <LyricsSync project={project} setProject={setProject} />
+            </div>
+          </div>
+
+          {/* Right: Controls */}
+          <div className="space-y-4">
+            <Tabs defaultValue="song" className="rounded-xl border border-border bg-card/50 p-4">
+              <TabsList className="grid w-full grid-cols-4">
+                <TabsTrigger value="song">Song</TabsTrigger>
+                <TabsTrigger value="stems">Stems</TabsTrigger>
+                <TabsTrigger value="bg">Background</TabsTrigger>
+                <TabsTrigger value="style">Style</TabsTrigger>
+              </TabsList>
+
+              <TabsContent value="song" className="space-y-4 pt-4">
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <Label className="text-xs">Song name</Label>
+                    <Input value={project.songName}
+                      onChange={(e) => setProject({ ...project, songName: e.target.value })}
+                      placeholder="Song title" />
+                  </div>
+                  <div>
+                    <Label className="text-xs">Artist</Label>
+                    <Input value={project.artist}
+                      onChange={(e) => setProject({ ...project, artist: e.target.value })}
+                      placeholder="Artist name" />
+                  </div>
+                </div>
+
+                <div>
+                  <Label className="text-xs">Audio file</Label>
+                  <label className="mt-1 flex cursor-pointer items-center justify-center gap-2 rounded-lg border-2 border-dashed border-border bg-background/40 px-4 py-6 text-sm hover:border-primary">
+                    <Upload className="size-4 text-primary" />
+                    {project.audioUrl ? "Replace audio" : "Click to upload audio (mp3, wav, m4a)"}
+                    <input type="file" accept="audio/*,video/*" className="hidden"
+                      onChange={(e) => e.target.files?.[0] && uploadAudio(e.target.files[0])} />
+                  </label>
+                </div>
+
+                <div>
+                  <Label className="text-xs">Lyrics (one line per row)</Label>
+                  <Textarea value={lyricsText}
+                    onChange={(e) => updateLines(e.target.value)}
+                    placeholder={"Paste your lyrics here\nOne line per row\nEach row = one karaoke caption"}
+                    className="min-h-[200px] font-mono text-sm" />
+                  <p className="mt-1 text-xs text-muted-foreground">{project.lines.length} lines</p>
+                </div>
+              </TabsContent>
+
+              <TabsContent value="stems" className="pt-4">
+                <StemMixer project={project} setProject={setProject} />
+              </TabsContent>
+
+              <TabsContent value="bg" className="pt-4">
+                <BackgroundPicker project={project} setProject={setProject} />
+              </TabsContent>
+
+              <TabsContent value="style" className="pt-4">
+                <StylePanel project={project} setProject={setProject} />
+              </TabsContent>
+            </Tabs>
+
+            <div className="rounded-xl border border-border bg-card/40 p-4 text-xs text-muted-foreground space-y-2">
+              <p className="font-semibold text-foreground">How it works</p>
+              <ol className="list-decimal pl-4 space-y-1">
+                <li>Fill in song info, upload audio, paste lyrics</li>
+                <li>Press <span className="font-mono bg-muted px-1 rounded">Space</span> on each line as the song plays to sync</li>
+                <li>Customize background & style</li>
+                <li>Use the Stems tab to mute/mix vocals, backing, instruments</li>
+              </ol>
+            </div>
+          </div>
+        </div>
+      </main>
+
+      <footer className="border-t border-border/50 mt-12 py-6 text-center text-xs text-muted-foreground">
+        ZKARAOKE Maker — free karaoke video creator
+      </footer>
     </div>
   );
 }
