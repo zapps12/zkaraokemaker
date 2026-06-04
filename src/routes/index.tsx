@@ -122,7 +122,7 @@ function Home() {
                   <label className="mt-1 flex cursor-pointer items-center justify-center gap-2 rounded-lg border-2 border-dashed border-border bg-background/40 px-4 py-6 text-sm hover:border-primary">
                     <Upload className="size-4 text-primary" />
                     {project.audioUrl ? "Replace audio" : "Click to upload audio (mp3, wav, m4a)"}
-                    <input type="file" accept="audio/*,video/*" className="hidden"
+                    <input type="file" accept="audio/*,video/*,.mp3,.wav,.m4a,.aac,.ogg,.flac,.mp4,.mov,.webm,.mkv" className="hidden"
                       onChange={(e) => e.target.files?.[0] && uploadAudio(e.target.files[0])} />
                   </label>
                 </div>

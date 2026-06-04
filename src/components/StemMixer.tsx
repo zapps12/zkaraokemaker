@@ -58,7 +58,7 @@ export function StemMixer({ project, setProject }: Props) {
                 {stem ? "Replace" : "Upload"}
                 <input
                   type="file"
-                  accept="audio/*,video/*"
+                  accept="audio/*,video/*,.mp3,.wav,.m4a,.aac,.ogg,.flac,.mp4,.mov,.webm,.mkv"
                   className="hidden"
                   onChange={(e) => e.target.files?.[0] && upload(key, e.target.files[0])}
                 />
