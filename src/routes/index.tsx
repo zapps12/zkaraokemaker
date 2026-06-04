@@ -6,13 +6,15 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
-import { Upload, Music2, Download } from "lucide-react";
+import { Upload, Music2, Download, Loader2 } from "lucide-react";
 import { KaraokePreview } from "@/components/KaraokePreview";
 import { LyricsSync } from "@/components/LyricsSync";
 import { StemMixer } from "@/components/StemMixer";
 import { BackgroundPicker } from "@/components/BackgroundPicker";
 import { StylePanel } from "@/components/StylePanel";
 import { defaultProject, type KaraokeProject } from "@/lib/karaoke-types";
+import { exportKaraokeVideo } from "@/lib/export-video";
+import { toast } from "sonner";
 
 export const Route = createFileRoute("/")({
   head: () => ({
