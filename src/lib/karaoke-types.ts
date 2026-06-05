@@ -6,6 +6,7 @@ export interface SyncedLine {
 export interface StemFile {
   name: string;
   url: string;
+  path?: string | null; // storage path for cloud-saved stems
   enabled: boolean;
   volume: number; // 0..1
 }
@@ -15,6 +16,7 @@ export interface KaraokeProject {
   artist: string;
   lines: SyncedLine[];
   audioUrl: string | null;
+  audioPath?: string | null;
   stems: {
     vocals: StemFile | null;
     backing: StemFile | null;
@@ -23,6 +25,7 @@ export interface KaraokeProject {
   background: {
     type: "color" | "image" | "video";
     url: string | null;
+    path?: string | null;
     color: string;
   };
   style: {
@@ -38,8 +41,9 @@ export const defaultProject = (): KaraokeProject => ({
   artist: "",
   lines: [],
   audioUrl: null,
+  audioPath: null,
   stems: { vocals: null, backing: null, instruments: null },
-  background: { type: "color", url: null, color: "#1a0b2e" },
+  background: { type: "color", url: null, path: null, color: "#1a0b2e" },
   style: {
     fontFamily: "'Inter', sans-serif",
     activeColor: "#ff4fa3",
