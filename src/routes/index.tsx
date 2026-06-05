@@ -97,7 +97,7 @@ function Home() {
       const payload = {
         user_id: user.id,
         name,
-        data: sanitizeForSave(project) as unknown,
+        data: sanitizeForSave(project) as unknown as never,
       };
       if (projectId) {
         const { error } = await supabase
