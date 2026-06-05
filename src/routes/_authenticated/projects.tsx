@@ -30,7 +30,7 @@ function ProjectsPage() {
       .select("id, name, data, updated_at")
       .order("updated_at", { ascending: false });
     if (error) { toast.error(error.message); return; }
-    setRows((data ?? []) as Row[]);
+    setRows((data ?? []) as unknown as Row[]);
   };
 
   useEffect(() => { load(); }, []);
