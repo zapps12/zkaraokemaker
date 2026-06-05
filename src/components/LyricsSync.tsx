@@ -40,9 +40,7 @@ export function LyricsSync({ project, setProject }: Props) {
 
   const markCurrent = () => {
     if (nextIdx >= project.lines.length) return;
-    const lines = project.lines.map((l, i) =>
-      i === nextIdx ? { ...l, time } : l,
-    );
+    const lines = project.lines.map((l, i) => (i === nextIdx ? { ...l, time } : l));
     setProject({ ...project, lines });
     setNextIdx(nextIdx + 1);
   };
@@ -69,7 +67,12 @@ export function LyricsSync({ project, setProject }: Props) {
       const res = await fetch(sourceUrl);
       const buf = await res.arrayBuffer();
       const Ctx: typeof AudioContext =
-        (window as unknown as { AudioContext: typeof AudioContext; webkitAudioContext?: typeof AudioContext }).AudioContext ||
+        (
+          window as unknown as {
+            AudioContext: typeof AudioContext;
+            webkitAudioContext?: typeof AudioContext;
+          }
+        ).AudioContext ||
         (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       const ctx = new Ctx();
       const audioBuf = await ctx.decodeAudioData(buf.slice(0));
@@ -144,7 +147,8 @@ export function LyricsSync({ project, setProject }: Props) {
       };
       const normalize = (values: Float32Array) => {
         const sorted = Array.from(values).sort((a, b) => a - b);
-        const pct = (p: number) => sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * p))] || 0;
+        const pct = (p: number) =>
+          sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * p))] || 0;
         const low = pct(0.1);
         const high = pct(0.96);
         const range = Math.max(0.000001, high - low);
