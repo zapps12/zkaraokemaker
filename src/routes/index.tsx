@@ -1,12 +1,12 @@
-import { createFileRoute } from "@tanstack/react-router";
-import { useState } from "react";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { useEffect, useState } from "react";
 import { Logo } from "@/components/Logo";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
-import { Upload, Music2, Download, Loader2 } from "lucide-react";
+import { Upload, Music2, Download, Loader2, Cloud, FolderOpen, LogIn } from "lucide-react";
 import { KaraokePreview } from "@/components/KaraokePreview";
 import { LyricsSync } from "@/components/LyricsSync";
 import { StemMixer } from "@/components/StemMixer";
@@ -14,6 +14,9 @@ import { BackgroundPicker } from "@/components/BackgroundPicker";
 import { StylePanel } from "@/components/StylePanel";
 import { defaultProject, type KaraokeProject } from "@/lib/karaoke-types";
 import { exportKaraokeVideo } from "@/lib/export-video";
+import { popLoad, sanitizeForSave } from "@/lib/project-storage";
+import { supabase } from "@/integrations/supabase/client";
+import type { User } from "@supabase/supabase-js";
 import { toast } from "sonner";
 
 export const Route = createFileRoute("/")({
@@ -29,10 +32,34 @@ export const Route = createFileRoute("/")({
 });
 
 function Home() {
+  const navigate = useNavigate();
   const [project, setProject] = useState<KaraokeProject>(defaultProject());
   const [lyricsText, setLyricsText] = useState("");
   const [exporting, setExporting] = useState(false);
   const [progress, setProgress] = useState(0);
+  const [user, setUser] = useState<User | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [projectId, setProjectId] = useState<string | null>(null);
+
+  // Auth subscription
+  useEffect(() => {
+    supabase.auth.getSession().then(({ data }) => setUser(data.session?.user ?? null));
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_e, s) => setUser(s?.user ?? null));
+    return () => subscription.unsubscribe();
+  }, []);
+
+  // Load a stashed project (set by /projects page when opening one)
+  useEffect(() => {
+    const loaded = popLoad();
+    if (loaded) {
+      setProject(loaded);
+      setLyricsText(loaded.lines.map((l) => l.text).join("\n"));
+      const params = new URLSearchParams(window.location.search);
+      const id = params.get("load");
+      if (id) setProjectId(id);
+      toast.message("Project loaded — re-upload your audio and background to continue.");
+    }
+  }, []);
 
   const updateLines = (text: string) => {
     setLyricsText(text);
@@ -42,6 +69,43 @@ function Home() {
       .filter(Boolean)
       .map((t) => ({ text: t, time: null as number | null }));
     setProject({ ...project, lines });
+  };
+
+  const handleSave = async () => {
+    if (!user) {
+      navigate({ to: "/auth" });
+      return;
+    }
+    setSaving(true);
+    try {
+      const name = project.songName?.trim() || "Untitled";
+      const payload = {
+        user_id: user.id,
+        name,
+        data: sanitizeForSave(project) as any,
+      };
+      if (projectId) {
+        const { error } = await supabase
+          .from("karaoke_projects")
+          .update({ name, data: payload.data })
+          .eq("id", projectId);
+        if (error) throw error;
+        toast.success("Project updated");
+      } else {
+        const { data, error } = await supabase
+          .from("karaoke_projects")
+          .insert(payload)
+          .select("id")
+          .single();
+        if (error) throw error;
+        setProjectId(data.id);
+        toast.success("Saved to your account");
+      }
+    } catch (err: any) {
+      toast.error(err?.message || "Save failed");
+    } finally {
+      setSaving(false);
+    }
   };
 
   const uploadAudio = (file: File) => {
@@ -76,12 +140,29 @@ function Home() {
   return (
     <div className="min-h-screen">
       <header className="border-b border-border/50 backdrop-blur-md sticky top-0 z-10 bg-background/60">
-        <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-3">
-          <Logo className="h-8 md:h-10" />
-          <Button onClick={handleExport} disabled={exporting} variant="default" size="sm" className="gap-2">
-            {exporting ? <Loader2 className="size-4 animate-spin" /> : <Download className="size-4" />}
-            {exporting ? `Recording ${Math.round(progress * 100)}%` : "Export MP4"}
-          </Button>
+        <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-3 gap-2">
+          <Link to="/"><Logo className="h-8 md:h-10" /></Link>
+          <div className="flex items-center gap-2">
+            {user ? (
+              <>
+                <Button asChild variant="ghost" size="sm" className="gap-2 hidden sm:inline-flex">
+                  <Link to="/projects"><FolderOpen className="size-4" /> My projects</Link>
+                </Button>
+                <Button onClick={handleSave} disabled={saving} variant="outline" size="sm" className="gap-2">
+                  {saving ? <Loader2 className="size-4 animate-spin" /> : <Cloud className="size-4" />}
+                  {projectId ? "Update" : "Save"}
+                </Button>
+              </>
+            ) : (
+              <Button asChild variant="outline" size="sm" className="gap-2">
+                <Link to="/auth"><LogIn className="size-4" /> Sign in</Link>
+              </Button>
+            )}
+            <Button onClick={handleExport} disabled={exporting} variant="default" size="sm" className="gap-2">
+              {exporting ? <Loader2 className="size-4 animate-spin" /> : <Download className="size-4" />}
+              {exporting ? `${Math.round(progress * 100)}%` : "Export MP4"}
+            </Button>
+          </div>
         </div>
       </header>
 
