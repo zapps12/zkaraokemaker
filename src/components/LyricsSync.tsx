@@ -40,9 +40,7 @@ export function LyricsSync({ project, setProject }: Props) {
 
   const markCurrent = () => {
     if (nextIdx >= project.lines.length) return;
-    const lines = project.lines.map((l, i) =>
-      i === nextIdx ? { ...l, time } : l,
-    );
+    const lines = project.lines.map((l, i) => (i === nextIdx ? { ...l, time } : l));
     setProject({ ...project, lines });
     setNextIdx(nextIdx + 1);
   };
@@ -59,7 +57,6 @@ export function LyricsSync({ project, setProject }: Props) {
 
   const autoSync = async () => {
     if (!project.lines.length) return;
-    // Prefer vocals stem if available — vocal onsets line up with lyric lines
     const sourceUrl = project.stems.vocals?.url || project.audioUrl;
     if (!sourceUrl) {
       toast.error("Upload audio first");
@@ -70,15 +67,18 @@ export function LyricsSync({ project, setProject }: Props) {
       const res = await fetch(sourceUrl);
       const buf = await res.arrayBuffer();
       const Ctx: typeof AudioContext =
-        (window as unknown as { AudioContext: typeof AudioContext; webkitAudioContext?: typeof AudioContext }).AudioContext ||
+        (
+          window as unknown as {
+            AudioContext: typeof AudioContext;
+            webkitAudioContext?: typeof AudioContext;
+          }
+        ).AudioContext ||
         (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       const ctx = new Ctx();
       const audioBuf = await ctx.decodeAudioData(buf.slice(0));
       const duration = audioBuf.duration;
       const sr = audioBuf.sampleRate;
-      const usingVocals = !!project.stems.vocals?.url;
 
-      // Downmix to mono
       const numCh = audioBuf.numberOfChannels;
       const mono = new Float32Array(audioBuf.length);
       for (let c = 0; c < numCh; c++) {
@@ -87,151 +87,150 @@ export function LyricsSync({ project, setProject }: Props) {
       }
       ctx.close();
 
-      // RMS envelope at 20ms hops
-      const hopMs = 20;
-      const hop = Math.floor(sr * hopMs / 1000);
-      const winLen = Math.floor(sr * 0.04); // 40ms window
-      const frames = Math.floor((mono.length - winLen) / hop);
-      const rms = new Float32Array(frames);
+      const lineWeights = project.lines.map((line) => {
+        const words = line.text.trim().split(/\s+/).filter(Boolean).length;
+        const syllables = (line.text.toLowerCase().match(/[aeiouy]+/g) || []).length;
+        return Math.max(1, Math.max(words, syllables * 0.75));
+      });
+      const totalWeight = lineWeights.reduce((sum, weight) => sum + weight, 0);
+      const intro = Math.min(10, Math.max(1.5, duration * 0.04));
+      const outro = Math.min(8, duration * 0.04);
+      const usableDuration = Math.max(1, duration - intro - outro);
+      let expectedCursor = intro;
+      const expectedTimes = lineWeights.map((weight) => {
+        const t = expectedCursor;
+        expectedCursor += (weight / totalWeight) * usableDuration;
+        return t;
+      });
+
+      const hopMs = 25;
+      const hop = Math.max(1, Math.floor((sr * hopMs) / 1000));
+      const winLen = Math.max(hop * 2, Math.floor(sr * 0.08));
+      const frames = Math.max(1, Math.floor((mono.length - winLen) / hop));
+      const energy = new Float32Array(frames);
+      const transient = new Float32Array(frames);
+      const zeroCross = new Float32Array(frames);
+
       for (let i = 0; i < frames; i++) {
-        let s = 0;
         const start = i * hop;
+        let rms = 0;
+        let diff = 0;
+        let zc = 0;
+        let prev = mono[start] || 0;
         for (let j = 0; j < winLen; j++) {
-          const v = mono[start + j];
-          s += v * v;
+          const v = mono[start + j] || 0;
+          rms += v * v;
+          diff += Math.abs(v - prev);
+          if ((v >= 0 && prev < 0) || (v < 0 && prev >= 0)) zc++;
+          prev = v;
         }
-        rms[i] = Math.sqrt(s / winLen);
+        energy[i] = Math.sqrt(rms / winLen);
+        transient[i] = diff / winLen;
+        zeroCross[i] = zc / winLen;
       }
 
-      // Smooth (moving average ~120ms)
-      const smW = 6;
-      const sm = new Float32Array(frames);
-      for (let i = 0; i < frames; i++) {
-        let s = 0, n = 0;
-        for (let k = -smW; k <= smW; k++) {
-          const j = i + k;
-          if (j >= 0 && j < frames) { s += rms[j]; n++; }
-        }
-        sm[i] = s / n;
-      }
-
-      // Noise floor & threshold via histogram percentiles
-      const sorted = Float32Array.from(sm).sort();
-      const pct = (p: number) => sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * p))];
-      const noise = pct(0.2);
-      const peak = pct(0.95);
-      // Vocals-only stems have lots of silence -> lower threshold works
-      const thresh = usingVocals
-        ? Math.max(noise * 2.5, noise + (peak - noise) * 0.12)
-        : noise + (peak - noise) * 0.35;
-
-      // Voiced frames -> contiguous segments
-      const minVoicedFrames = Math.floor(120 / hopMs); // 120ms min sound
-      const minGapFrames = Math.floor(250 / hopMs);    // 250ms silence between lines
-      type Seg = { start: number; end: number; energy: number };
-      const segs: Seg[] = [];
-      let i = 0;
-      while (i < frames) {
-        if (sm[i] > thresh) {
-          const s = i;
-          while (i < frames && sm[i] > thresh) i++;
-          // Allow short gaps
-          while (i < frames) {
-            let gap = 0;
-            while (i + gap < frames && sm[i + gap] <= thresh && gap < minGapFrames) gap++;
-            if (gap < minGapFrames && i + gap < frames) {
-              i += gap;
-              while (i < frames && sm[i] > thresh) i++;
-            } else break;
-          }
-          const e = i;
-          if (e - s >= minVoicedFrames) {
-            let energy = 0;
-            for (let k = s; k < e; k++) energy += sm[k];
-            segs.push({ start: s, end: e, energy });
-          }
-        } else {
-          i++;
-        }
-      }
-
-      const N = project.lines.length;
-      let times: number[];
-      let mode: "vad" | "merged" | "fallback";
-
-      const frameToSec = (f: number) => +(f * hopMs / 1000).toFixed(2);
-
-      if (segs.length >= N) {
-        // Pick the N strongest segments, then sort by time
-        const top = [...segs].sort((a, b) => b.energy - a.energy).slice(0, N);
-        top.sort((a, b) => a.start - b.start);
-        times = top.map((s) => frameToSec(s.start));
-        mode = "vad";
-      } else if (segs.length > 0) {
-        // Distribute lines weighted by syllable count across the available voiced spans
-        const weights = project.lines.map((l) => {
-          const t = l.text.toLowerCase();
-          const syl = (t.match(/[aeiouy]+/g) || []).length;
-          const w = t.split(/\s+/).filter(Boolean).length;
-          return Math.max(1, syl || w);
-        });
-        const totalWeight = weights.reduce((s, w) => s + w, 0);
-        const totalVoiced = segs.reduce((s, g) => s + (g.end - g.start), 0);
-        times = [];
-        let segIdx = 0;
-        let withinSeg = 0;
-        let cursor = segs[0].start;
-        for (let k = 0; k < N; k++) {
-          times.push(frameToSec(cursor));
-          const advance = (weights[k] / totalWeight) * totalVoiced;
-          let remaining = advance;
-          while (remaining > 0 && segIdx < segs.length) {
-            const segLen = segs[segIdx].end - segs[segIdx].start;
-            const space = segLen - withinSeg;
-            if (remaining < space) {
-              withinSeg += remaining;
-              cursor = segs[segIdx].start + withinSeg;
-              remaining = 0;
-            } else {
-              remaining -= space;
-              segIdx++;
-              withinSeg = 0;
-              if (segIdx < segs.length) cursor = segs[segIdx].start;
+      const smooth = (values: Float32Array, radius: number) => {
+        const out = new Float32Array(values.length);
+        for (let i = 0; i < values.length; i++) {
+          let sum = 0;
+          let count = 0;
+          for (let k = -radius; k <= radius; k++) {
+            const j = i + k;
+            if (j >= 0 && j < values.length) {
+              sum += values[j];
+              count++;
             }
           }
+          out[i] = sum / count;
         }
-        mode = "merged";
-      } else {
-        // Pure fallback: weighted proportional
-        const intro = Math.min(8, duration * 0.06);
-        const outro = Math.min(6, duration * 0.04);
-        const usable = Math.max(1, duration - intro - outro);
-        const weights = project.lines.map((l) => {
-          const t = l.text.toLowerCase();
-          const syl = (t.match(/[aeiouy]+/g) || []).length;
-          const w = t.split(/\s+/).filter(Boolean).length;
-          return Math.max(1, syl || w);
-        });
-        const total = weights.reduce((s, w) => s + w, 0);
-        let cursor = intro;
-        times = project.lines.map((_, k) => {
-          const t = cursor;
-          cursor += (weights[k] / total) * usable;
-          return +t.toFixed(2);
-        });
-        mode = "fallback";
+        return out;
+      };
+      const normalize = (values: Float32Array) => {
+        const sorted = Array.from(values).sort((a, b) => a - b);
+        const pct = (p: number) =>
+          sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * p))] || 0;
+        const low = pct(0.1);
+        const high = pct(0.96);
+        const range = Math.max(0.000001, high - low);
+        return Float32Array.from(values, (v) => Math.max(0, Math.min(1, (v - low) / range)));
+      };
+
+      const e = normalize(smooth(energy, 2));
+      const tr = normalize(smooth(transient, 2));
+      const z = normalize(smooth(zeroCross, 4));
+      const novelty = new Float32Array(frames);
+      for (let i = 1; i < frames; i++) {
+        const attack = Math.max(0, e[i] - e[i - 1]) * 2.1;
+        const articulation = Math.max(0, tr[i] - tr[i - 1]) * 1.5;
+        const consonants = Math.max(0, z[i] - z[i - 1]) * 0.9;
+        novelty[i] = attack + articulation + consonants + tr[i] * 0.2;
+      }
+      const curve = smooth(novelty, 2);
+      const sortedNovelty = Array.from(curve).sort((a, b) => a - b);
+      const threshold = sortedNovelty[Math.floor(sortedNovelty.length * 0.68)] || 0;
+      const minGapSec = Math.max(0.45, Math.min(2.2, (duration / project.lines.length) * 0.32));
+      const minGapFrames = Math.max(1, Math.floor((minGapSec * 1000) / hopMs));
+
+      type Candidate = { time: number; strength: number };
+      const candidates: Candidate[] = [];
+      for (let i = minGapFrames; i < frames - minGapFrames; i++) {
+        if (curve[i] < threshold) continue;
+        let isPeak = true;
+        for (let k = -minGapFrames; k <= minGapFrames; k++) {
+          if (k !== 0 && curve[i + k] > curve[i]) {
+            isPeak = false;
+            break;
+          }
+        }
+        if (!isPeak) continue;
+        const t = (i * hopMs) / 1000;
+        if (t < 0.5 || t > duration - 0.5) continue;
+        candidates.push({ time: t, strength: curve[i] });
       }
 
-      const lines = project.lines.map((l, k) => ({ ...l, time: times[k] ?? null }));
+      const extraAnchors = expectedTimes.map((time, i) => ({
+        time: Math.max(0, Math.min(duration - 0.25, time)),
+        strength: 0.15 + (lineWeights[i] / Math.max(...lineWeights)) * 0.15,
+      }));
+      const anchors = [...candidates, ...extraAnchors].sort((a, b) => a.time - b.time);
+
+      const chosen: number[] = [];
+      let searchStart = 0;
+      for (let i = 0; i < project.lines.length; i++) {
+        const expected = expectedTimes[i];
+        const nextExpected = expectedTimes[i + 1] ?? duration - outro;
+        const prevExpected = expectedTimes[i - 1] ?? 0;
+        const windowStart = Math.max(
+          searchStart,
+          expected - Math.max(1.5, (expected - prevExpected) * 0.75),
+        );
+        const windowEnd = Math.min(
+          duration,
+          expected + Math.max(2.5, (nextExpected - expected) * 0.9),
+        );
+        let best = anchors.find((a) => a.time >= windowStart && a.time <= windowEnd);
+        let bestScore = Number.POSITIVE_INFINITY;
+        for (const anchor of anchors) {
+          if (anchor.time < windowStart || anchor.time > windowEnd) continue;
+          const distance =
+            Math.abs(anchor.time - expected) / Math.max(1, nextExpected - prevExpected);
+          const score = distance * 2.5 - anchor.strength;
+          if (score < bestScore) {
+            bestScore = score;
+            best = anchor;
+          }
+        }
+        const picked = best?.time ?? expected;
+        const minLineGap = Math.max(0.35, Math.min(1.2, lineWeights[i] * 0.12));
+        const fixed = Math.max(searchStart, Math.min(duration - 0.1, picked));
+        chosen.push(+fixed.toFixed(2));
+        searchStart = fixed + minLineGap;
+      }
+
+      const lines = project.lines.map((line, i) => ({ ...line, time: chosen[i] ?? null }));
       setProject({ ...project, lines });
       setNextIdx(project.lines.length);
-      toast.success(
-        mode === "vad"
-          ? `Auto-synced from ${usingVocals ? "vocal stem" : "audio"} — tap a line to fine-tune`
-          : mode === "merged"
-          ? "Auto-synced (distributed across voiced sections)"
-          : "Auto-synced (rough estimate — upload a vocal stem for best results)",
-      );
+      toast.success("Auto-synced with the new phrase matcher — tap any line to fine-tune");
     } catch (e) {
       console.error(e);
       toast.error("Auto-sync failed — try again");
@@ -239,8 +238,6 @@ export function LyricsSync({ project, setProject }: Props) {
       setSyncing(false);
     }
   };
-
-
 
   const jumpToLine = (i: number) => {
     const t = project.lines[i].time;
@@ -250,14 +247,18 @@ export function LyricsSync({ project, setProject }: Props) {
   // Keyboard: space marks current line
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.code === "Space" && (e.target as HTMLElement).tagName !== "TEXTAREA" && (e.target as HTMLElement).tagName !== "INPUT") {
+      if (
+        e.code === "Space" &&
+        (e.target as HTMLElement).tagName !== "TEXTAREA" &&
+        (e.target as HTMLElement).tagName !== "INPUT"
+      ) {
         e.preventDefault();
         markCurrent();
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [nextIdx, time, project.lines]);
+  }, [markCurrent]);
 
   if (!project.audioUrl) {
     return (
@@ -286,10 +287,20 @@ export function LyricsSync({ project, setProject }: Props) {
         <Button onClick={markCurrent} className="bg-gradient-brand text-white" size="sm">
           <Check className="size-4" /> Mark line ({nextIdx + 1}/{project.lines.length}) — Space
         </Button>
-        <Button onClick={() => audioRef.current && (audioRef.current.currentTime = Math.max(0, time - 3))} size="sm" variant="ghost">
+        <Button
+          onClick={() => audioRef.current && (audioRef.current.currentTime = Math.max(0, time - 3))}
+          size="sm"
+          variant="ghost"
+        >
           <SkipBack className="size-4" /> -3s
         </Button>
-        <Button onClick={autoSync} disabled={syncing} size="sm" variant="secondary" className="gap-1">
+        <Button
+          onClick={autoSync}
+          disabled={syncing}
+          size="sm"
+          variant="secondary"
+          className="gap-1"
+        >
           <Wand2 className="size-4" /> {syncing ? "Analyzing…" : "Auto-sync"}
         </Button>
         <Button onClick={resetSync} size="sm" variant="ghost">
