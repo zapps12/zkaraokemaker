@@ -168,7 +168,10 @@ export function LyricsSync({ project, setProject }: Props) {
       const curve = smooth(novelty, 2);
       const sortedNovelty = Array.from(curve).sort((a, b) => a - b);
       const threshold = sortedNovelty[Math.floor(sortedNovelty.length * 0.68)] || 0;
-      const minGapSec = Math.max(0.45, Math.min(2.2, (duration / project.lines.length) * 0.32));
+      const minGapSec = Math.max(
+        0.45,
+        Math.min(2.2, (duration / project.lines.length) * 0.32),
+      );
       const minGapFrames = Math.max(1, Math.floor((minGapSec * 1000) / hopMs));
 
       type Candidate = { time: number; strength: number };
@@ -192,7 +195,9 @@ export function LyricsSync({ project, setProject }: Props) {
         time: Math.max(0, Math.min(duration - 0.25, time)),
         strength: 0.15 + (lineWeights[i] / Math.max(...lineWeights)) * 0.15,
       }));
-      const anchors = [...candidates, ...extraAnchors].sort((a, b) => a.time - b.time);
+      const anchors = [...candidates, ...extraAnchors].sort(
+        (a, b) => a.time - b.time,
+      );
 
       const chosen: number[] = [];
       let searchStart = 0;
@@ -200,13 +205,20 @@ export function LyricsSync({ project, setProject }: Props) {
         const expected = expectedTimes[i];
         const nextExpected = expectedTimes[i + 1] ?? duration - outro;
         const prevExpected = expectedTimes[i - 1] ?? 0;
-        const windowStart = Math.max(searchStart, expected - Math.max(1.5, (expected - prevExpected) * 0.75));
-        const windowEnd = Math.min(duration, expected + Math.max(2.5, (nextExpected - expected) * 0.9));
+        const windowStart = Math.max(
+          searchStart,
+          expected - Math.max(1.5, (expected - prevExpected) * 0.75),
+        );
+        const windowEnd = Math.min(
+          duration,
+          expected + Math.max(2.5, (nextExpected - expected) * 0.9),
+        );
         let best = anchors.find((a) => a.time >= windowStart && a.time <= windowEnd);
         let bestScore = Number.POSITIVE_INFINITY;
         for (const anchor of anchors) {
           if (anchor.time < windowStart || anchor.time > windowEnd) continue;
-          const distance = Math.abs(anchor.time - expected) / Math.max(1, nextExpected - prevExpected);
+          const distance =
+            Math.abs(anchor.time - expected) / Math.max(1, nextExpected - prevExpected);
           const score = distance * 2.5 - anchor.strength;
           if (score < bestScore) {
             bestScore = score;
@@ -231,8 +243,6 @@ export function LyricsSync({ project, setProject }: Props) {
       setSyncing(false);
     }
   };
-
-
 
   const jumpToLine = (i: number) => {
     const t = project.lines[i].time;
