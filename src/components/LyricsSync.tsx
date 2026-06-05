@@ -252,7 +252,11 @@ export function LyricsSync({ project, setProject }: Props) {
   // Keyboard: space marks current line
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.code === "Space" && (e.target as HTMLElement).tagName !== "TEXTAREA" && (e.target as HTMLElement).tagName !== "INPUT") {
+      if (
+        e.code === "Space" &&
+        (e.target as HTMLElement).tagName !== "TEXTAREA" &&
+        (e.target as HTMLElement).tagName !== "INPUT"
+      ) {
         e.preventDefault();
         markCurrent();
       }
@@ -288,10 +292,20 @@ export function LyricsSync({ project, setProject }: Props) {
         <Button onClick={markCurrent} className="bg-gradient-brand text-white" size="sm">
           <Check className="size-4" /> Mark line ({nextIdx + 1}/{project.lines.length}) — Space
         </Button>
-        <Button onClick={() => audioRef.current && (audioRef.current.currentTime = Math.max(0, time - 3))} size="sm" variant="ghost">
+        <Button
+          onClick={() => audioRef.current && (audioRef.current.currentTime = Math.max(0, time - 3))}
+          size="sm"
+          variant="ghost"
+        >
           <SkipBack className="size-4" /> -3s
         </Button>
-        <Button onClick={autoSync} disabled={syncing} size="sm" variant="secondary" className="gap-1">
+        <Button
+          onClick={autoSync}
+          disabled={syncing}
+          size="sm"
+          variant="secondary"
+          className="gap-1"
+        >
           <Wand2 className="size-4" /> {syncing ? "Analyzing…" : "Auto-sync"}
         </Button>
         <Button onClick={resetSync} size="sm" variant="ghost">
