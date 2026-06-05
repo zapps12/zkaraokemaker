@@ -58,7 +58,21 @@ function Home() {
       const params = new URLSearchParams(window.location.search);
       const id = params.get("load");
       if (id) setProjectId(id);
-      toast.message("Project loaded — re-upload your audio and background to continue.");
+      // Re-mint signed URLs from cloud paths
+      rehydrateProject(loaded).then((rehydrated) => {
+        setProject(rehydrated);
+        const hasCloud =
+          rehydrated.audioPath ||
+          rehydrated.background.path ||
+          rehydrated.stems.vocals?.path ||
+          rehydrated.stems.backing?.path ||
+          rehydrated.stems.instruments?.path;
+        toast.message(
+          hasCloud
+            ? "Project loaded from cloud"
+            : "Project loaded — re-upload your audio and background to continue.",
+        );
+      });
     }
   }, []);
 
@@ -83,7 +97,7 @@ function Home() {
       const payload = {
         user_id: user.id,
         name,
-        data: sanitizeForSave(project) as any,
+        data: sanitizeForSave(project) as unknown,
       };
       if (projectId) {
         const { error } = await supabase
@@ -102,15 +116,26 @@ function Home() {
         setProjectId(data.id);
         toast.success("Saved to your account");
       }
-    } catch (err: any) {
-      toast.error(err?.message || "Save failed");
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Save failed";
+      toast.error(msg);
     } finally {
       setSaving(false);
     }
   };
 
-  const uploadAudio = (file: File) => {
-    setProject({ ...project, audioUrl: URL.createObjectURL(file) });
+  const uploadAudio = async (file: File) => {
+    const localUrl = URL.createObjectURL(file);
+    setProject({ ...project, audioUrl: localUrl, audioPath: null });
+    if (!user) return;
+    try {
+      const { path, url } = await uploadMedia(user.id, file, "audio");
+      setProject({ ...project, audioUrl: url, audioPath: path });
+      toast.success("Audio uploaded to cloud");
+    } catch (e) {
+      console.error(e);
+      toast.error("Cloud upload failed — using local file only");
+    }
   };
 
   const handleExport = async () => {
