@@ -1,6 +1,10 @@
 import type { KaraokeProject } from "@/lib/karaoke-types";
 import { Button } from "@/components/ui/button";
-import { Image as ImageIcon, Film, Palette } from "lucide-react";
+import { Image as ImageIcon, Film, Palette, Loader2 } from "lucide-react";
+import { useState } from "react";
+import { supabase } from "@/integrations/supabase/client";
+import { uploadMedia } from "@/lib/media-upload";
+import { toast } from "sonner";
 
 interface Props {
   project: KaraokeProject;
@@ -10,13 +14,34 @@ interface Props {
 const PRESET_COLORS = ["#1a0b2e", "#000000", "#0b1d3a", "#2d0a1f", "#0a2d1f", "#3a1a0b"];
 
 export function BackgroundPicker({ project, setProject }: Props) {
+  const [uploading, setUploading] = useState(false);
+
   const setBg = (patch: Partial<KaraokeProject["background"]>) => {
     setProject({ ...project, background: { ...project.background, ...patch } });
   };
 
-  const upload = (kind: "image" | "video", file: File) => {
-    const url = URL.createObjectURL(file);
-    setBg({ type: kind, url });
+  const upload = async (kind: "image" | "video", file: File) => {
+    const localUrl = URL.createObjectURL(file);
+    setProject({
+      ...project,
+      background: { ...project.background, type: kind, url: localUrl, path: null },
+    });
+
+    const { data } = await supabase.auth.getSession();
+    if (!data.session) return;
+    setUploading(true);
+    try {
+      const { path, url } = await uploadMedia(data.session.user.id, file, "background");
+      setProject({
+        ...project,
+        background: { ...project.background, type: kind, url, path },
+      });
+    } catch (e) {
+      console.error(e);
+      toast.error("Cloud upload failed — using local file only");
+    } finally {
+      setUploading(false);
+    }
   };
 
   return (
@@ -24,7 +49,10 @@ export function BackgroundPicker({ project, setProject }: Props) {
       <div className="flex flex-wrap gap-2">
         <label className="cursor-pointer">
           <Button asChild variant="secondary" size="sm">
-            <span><ImageIcon className="size-4" /> Upload image</span>
+            <span>
+              {uploading ? <Loader2 className="size-4 animate-spin" /> : <ImageIcon className="size-4" />}
+              Upload image
+            </span>
           </Button>
           <input type="file" accept="image/*" className="hidden"
             onChange={(e) => e.target.files?.[0] && upload("image", e.target.files[0])} />
@@ -39,7 +67,7 @@ export function BackgroundPicker({ project, setProject }: Props) {
         <Button
           variant={project.background.type === "color" ? "default" : "ghost"}
           size="sm"
-          onClick={() => setBg({ type: "color", url: null })}
+          onClick={() => setBg({ type: "color", url: null, path: null })}
         >
           <Palette className="size-4" /> Solid color
         </Button>
@@ -49,7 +77,7 @@ export function BackgroundPicker({ project, setProject }: Props) {
         {PRESET_COLORS.map((c) => (
           <button
             key={c}
-            onClick={() => setBg({ type: "color", url: null, color: c })}
+            onClick={() => setBg({ type: "color", url: null, path: null, color: c })}
             className="size-8 rounded-full border-2 border-border ring-offset-2 ring-offset-background hover:ring-2 hover:ring-primary"
             style={{ background: c }}
             aria-label={`Color ${c}`}
@@ -66,6 +94,7 @@ export function BackgroundPicker({ project, setProject }: Props) {
       {project.background.url && (
         <div className="text-xs text-muted-foreground">
           Current: {project.background.type === "image" ? "Image" : "Video"} background uploaded
+          {project.background.path ? " (cloud)" : " (local only — sign in to save)"}
         </div>
       )}
     </div>
