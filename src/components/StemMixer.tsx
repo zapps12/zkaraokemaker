@@ -1,7 +1,11 @@
 import type { KaraokeProject, StemFile } from "@/lib/karaoke-types";
 import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
-import { Upload, Mic, Music, Drum } from "lucide-react";
+import { Upload, Mic, Music, Drum, Loader2 } from "lucide-react";
+import { useState } from "react";
+import { supabase } from "@/integrations/supabase/client";
+import { uploadMedia } from "@/lib/media-upload";
+import { toast } from "sonner";
 
 type Key = "vocals" | "backing" | "instruments";
 
@@ -17,10 +21,28 @@ interface Props {
 }
 
 export function StemMixer({ project, setProject }: Props) {
-  const upload = (key: Key, file: File) => {
-    const url = URL.createObjectURL(file);
-    const stem: StemFile = { name: file.name, url, enabled: true, volume: 1 };
+  const [uploading, setUploading] = useState<Key | null>(null);
+
+  const upload = async (key: Key, file: File) => {
+    const localUrl = URL.createObjectURL(file);
+    const stem: StemFile = { name: file.name, url: localUrl, enabled: true, volume: 1 };
     setProject({ ...project, stems: { ...project.stems, [key]: stem } });
+
+    const { data } = await supabase.auth.getSession();
+    if (!data.session) return;
+    setUploading(key);
+    try {
+      const { path, url } = await uploadMedia(data.session.user.id, file, "stems");
+      setProject({
+        ...project,
+        stems: { ...project.stems, [key]: { ...stem, url, path } },
+      });
+    } catch (e) {
+      console.error(e);
+      toast.error("Cloud upload failed — using local file only");
+    } finally {
+      setUploading(null);
+    }
   };
 
   const update = (key: Key, patch: Partial<StemFile>) => {
@@ -54,7 +76,11 @@ export function StemMixer({ project, setProject }: Props) {
                 />
               )}
               <label className="cursor-pointer rounded-md border border-border bg-muted px-2 py-1 text-xs hover:bg-muted/70">
-                <Upload className="inline size-3 mr-1" />
+                {uploading === key ? (
+                  <Loader2 className="inline size-3 mr-1 animate-spin" />
+                ) : (
+                  <Upload className="inline size-3 mr-1" />
+                )}
                 {stem ? "Replace" : "Upload"}
                 <input
                   type="file"
