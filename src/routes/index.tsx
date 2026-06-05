@@ -1,12 +1,12 @@
-import { createFileRoute } from "@tanstack/react-router";
-import { useState } from "react";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { useEffect, useState } from "react";
 import { Logo } from "@/components/Logo";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
-import { Upload, Music2, Download, Loader2 } from "lucide-react";
+import { Upload, Music2, Download, Loader2, Cloud, FolderOpen, LogIn } from "lucide-react";
 import { KaraokePreview } from "@/components/KaraokePreview";
 import { LyricsSync } from "@/components/LyricsSync";
 import { StemMixer } from "@/components/StemMixer";
@@ -14,6 +14,9 @@ import { BackgroundPicker } from "@/components/BackgroundPicker";
 import { StylePanel } from "@/components/StylePanel";
 import { defaultProject, type KaraokeProject } from "@/lib/karaoke-types";
 import { exportKaraokeVideo } from "@/lib/export-video";
+import { popLoad, sanitizeForSave } from "@/lib/project-storage";
+import { supabase } from "@/integrations/supabase/client";
+import type { User } from "@supabase/supabase-js";
 import { toast } from "sonner";
 
 export const Route = createFileRoute("/")({
@@ -29,12 +32,34 @@ export const Route = createFileRoute("/")({
 });
 
 function Home() {
+  const navigate = useNavigate();
   const [project, setProject] = useState<KaraokeProject>(defaultProject());
   const [lyricsText, setLyricsText] = useState("");
   const [exporting, setExporting] = useState(false);
   const [progress, setProgress] = useState(0);
+  const [user, setUser] = useState<User | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [projectId, setProjectId] = useState<string | null>(null);
 
-  const updateLines = (text: string) => {
+  // Auth subscription
+  useEffect(() => {
+    supabase.auth.getSession().then(({ data }) => setUser(data.session?.user ?? null));
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_e, s) => setUser(s?.user ?? null));
+    return () => subscription.unsubscribe();
+  }, []);
+
+  // Load a stashed project (set by /projects page when opening one)
+  useEffect(() => {
+    const loaded = popLoad();
+    if (loaded) {
+      setProject(loaded);
+      setLyricsText(loaded.lines.map((l) => l.text).join("\n"));
+      const params = new URLSearchParams(window.location.search);
+      const id = params.get("load");
+      if (id) setProjectId(id);
+      toast.message("Project loaded — re-upload your audio and background to continue.");
+    }
+  }, []);
     setLyricsText(text);
     const lines = text
       .split("\n")
