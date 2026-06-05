@@ -137,9 +137,13 @@ export function LyricsSync({ project, setProject }: Props) {
         <Button onClick={() => audioRef.current && (audioRef.current.currentTime = Math.max(0, time - 3))} size="sm" variant="ghost">
           <SkipBack className="size-4" /> -3s
         </Button>
+        <Button onClick={autoSync} size="sm" variant="secondary" className="gap-1">
+          <Wand2 className="size-4" /> Auto-sync
+        </Button>
         <Button onClick={resetSync} size="sm" variant="ghost">
           <RotateCcw className="size-4" /> Reset
         </Button>
+
         <span className="ml-auto font-mono text-sm tabular-nums text-muted-foreground">
           {time.toFixed(2)}s
         </span>
