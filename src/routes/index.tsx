@@ -97,7 +97,8 @@ function Home() {
       const payload = {
         user_id: user.id,
         name,
-        data: sanitizeForSave(project) as unknown as never,
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        data: sanitizeForSave(project) as any,
       };
       if (projectId) {
         const { error } = await supabase
