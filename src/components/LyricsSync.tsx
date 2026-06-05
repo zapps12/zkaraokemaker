@@ -55,6 +55,41 @@ export function LyricsSync({ project, setProject }: Props) {
     setNextIdx(0);
   };
 
+  const autoSync = () => {
+    const a = audioRef.current;
+    if (!a || !project.lines.length) return;
+    const duration = a.duration;
+    if (!duration || !isFinite(duration)) {
+      toast.error("Audio not loaded yet — try again in a moment");
+      return;
+    }
+    // Lead-in (intro) and outro estimates
+    const intro = Math.min(8, duration * 0.06);
+    const outro = Math.min(6, duration * 0.04);
+    const usable = Math.max(1, duration - intro - outro);
+
+    // Weight each line by syllable estimate (vowel groups), fallback to word count
+    const weights = project.lines.map((l) => {
+      const text = l.text.toLowerCase();
+      const syl = (text.match(/[aeiouy]+/g) || []).length;
+      const words = text.split(/\s+/).filter(Boolean).length;
+      return Math.max(1, syl || words);
+    });
+    const total = weights.reduce((s, w) => s + w, 0);
+
+    let cursor = intro;
+    const lines = project.lines.map((l, i) => {
+      const t = cursor;
+      cursor += (weights[i] / total) * usable;
+      return { ...l, time: +t.toFixed(2) };
+    });
+    setProject({ ...project, lines });
+    setNextIdx(project.lines.length);
+    toast.success("Lyrics auto-synced — fine-tune by tapping a line to jump");
+  };
+
+
+
   const jumpToLine = (i: number) => {
     const t = project.lines[i].time;
     if (t !== null && audioRef.current) audioRef.current.currentTime = t;
