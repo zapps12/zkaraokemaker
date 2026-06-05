@@ -60,6 +60,8 @@ function Home() {
       toast.message("Project loaded — re-upload your audio and background to continue.");
     }
   }, []);
+
+  const updateLines = (text: string) => {
     setLyricsText(text);
     const lines = text
       .split("\n")
@@ -67,6 +69,43 @@ function Home() {
       .filter(Boolean)
       .map((t) => ({ text: t, time: null as number | null }));
     setProject({ ...project, lines });
+  };
+
+  const handleSave = async () => {
+    if (!user) {
+      navigate({ to: "/auth" });
+      return;
+    }
+    setSaving(true);
+    try {
+      const name = project.songName?.trim() || "Untitled";
+      const payload = {
+        user_id: user.id,
+        name,
+        data: sanitizeForSave(project) as any,
+      };
+      if (projectId) {
+        const { error } = await supabase
+          .from("karaoke_projects")
+          .update({ name, data: payload.data })
+          .eq("id", projectId);
+        if (error) throw error;
+        toast.success("Project updated");
+      } else {
+        const { data, error } = await supabase
+          .from("karaoke_projects")
+          .insert(payload)
+          .select("id")
+          .single();
+        if (error) throw error;
+        setProjectId(data.id);
+        toast.success("Saved to your account");
+      }
+    } catch (err: any) {
+      toast.error(err?.message || "Save failed");
+    } finally {
+      setSaving(false);
+    }
   };
 
   const uploadAudio = (file: File) => {
@@ -101,12 +140,29 @@ function Home() {
   return (
     <div className="min-h-screen">
       <header className="border-b border-border/50 backdrop-blur-md sticky top-0 z-10 bg-background/60">
-        <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-3">
-          <Logo className="h-8 md:h-10" />
-          <Button onClick={handleExport} disabled={exporting} variant="default" size="sm" className="gap-2">
-            {exporting ? <Loader2 className="size-4 animate-spin" /> : <Download className="size-4" />}
-            {exporting ? `Recording ${Math.round(progress * 100)}%` : "Export MP4"}
-          </Button>
+        <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-3 gap-2">
+          <Link to="/"><Logo className="h-8 md:h-10" /></Link>
+          <div className="flex items-center gap-2">
+            {user ? (
+              <>
+                <Button asChild variant="ghost" size="sm" className="gap-2 hidden sm:inline-flex">
+                  <Link to="/projects"><FolderOpen className="size-4" /> My projects</Link>
+                </Button>
+                <Button onClick={handleSave} disabled={saving} variant="outline" size="sm" className="gap-2">
+                  {saving ? <Loader2 className="size-4 animate-spin" /> : <Cloud className="size-4" />}
+                  {projectId ? "Update" : "Save"}
+                </Button>
+              </>
+            ) : (
+              <Button asChild variant="outline" size="sm" className="gap-2">
+                <Link to="/auth"><LogIn className="size-4" /> Sign in</Link>
+              </Button>
+            )}
+            <Button onClick={handleExport} disabled={exporting} variant="default" size="sm" className="gap-2">
+              {exporting ? <Loader2 className="size-4 animate-spin" /> : <Download className="size-4" />}
+              {exporting ? `${Math.round(progress * 100)}%` : "Export MP4"}
+            </Button>
+          </div>
         </div>
       </header>
 
