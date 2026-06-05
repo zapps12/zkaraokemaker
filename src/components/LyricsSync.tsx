@@ -73,75 +73,136 @@ export function LyricsSync({ project, setProject }: Props) {
         (window as unknown as { AudioContext: typeof AudioContext; webkitAudioContext?: typeof AudioContext }).AudioContext ||
         (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       const ctx = new Ctx();
-      const audioBuf = await ctx.decodeAudioData(buf);
+      const audioBuf = await ctx.decodeAudioData(buf.slice(0));
       const duration = audioBuf.duration;
-
-      // Build mono energy envelope at ~50Hz (20ms hops)
-      const ch = audioBuf.getChannelData(0);
       const sr = audioBuf.sampleRate;
-      const hop = Math.floor(sr * 0.02);
-      const frames = Math.floor(ch.length / hop);
-      const env = new Float32Array(frames);
+      const usingVocals = !!project.stems.vocals?.url;
+
+      // Downmix to mono
+      const numCh = audioBuf.numberOfChannels;
+      const mono = new Float32Array(audioBuf.length);
+      for (let c = 0; c < numCh; c++) {
+        const ch = audioBuf.getChannelData(c);
+        for (let i = 0; i < ch.length; i++) mono[i] += ch[i] / numCh;
+      }
+      ctx.close();
+
+      // RMS envelope at 20ms hops
+      const hopMs = 20;
+      const hop = Math.floor(sr * hopMs / 1000);
+      const winLen = Math.floor(sr * 0.04); // 40ms window
+      const frames = Math.floor((mono.length - winLen) / hop);
+      const rms = new Float32Array(frames);
       for (let i = 0; i < frames; i++) {
         let s = 0;
         const start = i * hop;
-        for (let j = 0; j < hop; j++) s += Math.abs(ch[start + j] || 0);
-        env[i] = s / hop;
+        for (let j = 0; j < winLen; j++) {
+          const v = mono[start + j];
+          s += v * v;
+        }
+        rms[i] = Math.sqrt(s / winLen);
       }
 
-      // Smooth + derivative for onset strength
-      const smooth = new Float32Array(frames);
-      const win = 3;
+      // Smooth (moving average ~120ms)
+      const smW = 6;
+      const sm = new Float32Array(frames);
       for (let i = 0; i < frames; i++) {
         let s = 0, n = 0;
-        for (let k = -win; k <= win; k++) {
+        for (let k = -smW; k <= smW; k++) {
           const j = i + k;
-          if (j >= 0 && j < frames) { s += env[j]; n++; }
+          if (j >= 0 && j < frames) { s += rms[j]; n++; }
         }
-        smooth[i] = s / n;
-      }
-      const onset = new Float32Array(frames);
-      for (let i = 1; i < frames; i++) {
-        onset[i] = Math.max(0, smooth[i] - smooth[i - 1]);
+        sm[i] = s / n;
       }
 
-      // Pick peaks: local max above moving-average threshold, with min spacing
-      const minGapFrames = Math.floor(0.35 / 0.02); // 350ms
-      const peaks: { idx: number; strength: number }[] = [];
-      const avgWin = Math.floor(1.5 / 0.02);
-      for (let i = 2; i < frames - 2; i++) {
-        let m = 0;
-        const a0 = Math.max(0, i - avgWin), a1 = Math.min(frames, i + avgWin);
-        for (let j = a0; j < a1; j++) m += onset[j];
-        const avg = m / (a1 - a0);
-        if (
-          onset[i] > avg * 1.8 &&
-          onset[i] > onset[i - 1] &&
-          onset[i] >= onset[i + 1] &&
-          onset[i] > 0.0005
-        ) {
-          if (peaks.length && i - peaks[peaks.length - 1].idx < minGapFrames) {
-            if (onset[i] > peaks[peaks.length - 1].strength) {
-              peaks[peaks.length - 1] = { idx: i, strength: onset[i] };
-            }
-          } else {
-            peaks.push({ idx: i, strength: onset[i] });
+      // Noise floor & threshold via histogram percentiles
+      const sorted = Float32Array.from(sm).sort();
+      const pct = (p: number) => sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * p))];
+      const noise = pct(0.2);
+      const peak = pct(0.95);
+      // Vocals-only stems have lots of silence -> lower threshold works
+      const thresh = usingVocals
+        ? Math.max(noise * 2.5, noise + (peak - noise) * 0.12)
+        : noise + (peak - noise) * 0.35;
+
+      // Voiced frames -> contiguous segments
+      const minVoicedFrames = Math.floor(120 / hopMs); // 120ms min sound
+      const minGapFrames = Math.floor(250 / hopMs);    // 250ms silence between lines
+      type Seg = { start: number; end: number; energy: number };
+      const segs: Seg[] = [];
+      let i = 0;
+      while (i < frames) {
+        if (sm[i] > thresh) {
+          const s = i;
+          while (i < frames && sm[i] > thresh) i++;
+          // Allow short gaps
+          while (i < frames) {
+            let gap = 0;
+            while (i + gap < frames && sm[i + gap] <= thresh && gap < minGapFrames) gap++;
+            if (gap < minGapFrames && i + gap < frames) {
+              i += gap;
+              while (i < frames && sm[i] > thresh) i++;
+            } else break;
           }
+          const e = i;
+          if (e - s >= minVoicedFrames) {
+            let energy = 0;
+            for (let k = s; k < e; k++) energy += sm[k];
+            segs.push({ start: s, end: e, energy });
+          }
+        } else {
+          i++;
         }
       }
-
-      ctx.close();
 
       const N = project.lines.length;
       let times: number[];
+      let mode: "vad" | "merged" | "fallback";
 
-      if (peaks.length >= N) {
-        // Take the N strongest onsets, then sort by time
-        const top = [...peaks].sort((a, b) => b.strength - a.strength).slice(0, N);
-        top.sort((a, b) => a.idx - b.idx);
-        times = top.map((p) => +(p.idx * 0.02).toFixed(2));
+      const frameToSec = (f: number) => +(f * hopMs / 1000).toFixed(2);
+
+      if (segs.length >= N) {
+        // Pick the N strongest segments, then sort by time
+        const top = [...segs].sort((a, b) => b.energy - a.energy).slice(0, N);
+        top.sort((a, b) => a.start - b.start);
+        times = top.map((s) => frameToSec(s.start));
+        mode = "vad";
+      } else if (segs.length > 0) {
+        // Distribute lines weighted by syllable count across the available voiced spans
+        const weights = project.lines.map((l) => {
+          const t = l.text.toLowerCase();
+          const syl = (t.match(/[aeiouy]+/g) || []).length;
+          const w = t.split(/\s+/).filter(Boolean).length;
+          return Math.max(1, syl || w);
+        });
+        const totalWeight = weights.reduce((s, w) => s + w, 0);
+        const totalVoiced = segs.reduce((s, g) => s + (g.end - g.start), 0);
+        times = [];
+        let segIdx = 0;
+        let withinSeg = 0;
+        let cursor = segs[0].start;
+        for (let k = 0; k < N; k++) {
+          times.push(frameToSec(cursor));
+          const advance = (weights[k] / totalWeight) * totalVoiced;
+          let remaining = advance;
+          while (remaining > 0 && segIdx < segs.length) {
+            const segLen = segs[segIdx].end - segs[segIdx].start;
+            const space = segLen - withinSeg;
+            if (remaining < space) {
+              withinSeg += remaining;
+              cursor = segs[segIdx].start + withinSeg;
+              remaining = 0;
+            } else {
+              remaining -= space;
+              segIdx++;
+              withinSeg = 0;
+              if (segIdx < segs.length) cursor = segs[segIdx].start;
+            }
+          }
+        }
+        mode = "merged";
       } else {
-        // Fallback: weighted distribution
+        // Pure fallback: weighted proportional
         const intro = Math.min(8, duration * 0.06);
         const outro = Math.min(6, duration * 0.04);
         const usable = Math.max(1, duration - intro - outro);
@@ -153,20 +214,23 @@ export function LyricsSync({ project, setProject }: Props) {
         });
         const total = weights.reduce((s, w) => s + w, 0);
         let cursor = intro;
-        times = project.lines.map((_, i) => {
+        times = project.lines.map((_, k) => {
           const t = cursor;
-          cursor += (weights[i] / total) * usable;
+          cursor += (weights[k] / total) * usable;
           return +t.toFixed(2);
         });
+        mode = "fallback";
       }
 
-      const lines = project.lines.map((l, i) => ({ ...l, time: times[i] ?? null }));
+      const lines = project.lines.map((l, k) => ({ ...l, time: times[k] ?? null }));
       setProject({ ...project, lines });
       setNextIdx(project.lines.length);
       toast.success(
-        peaks.length >= N
-          ? "Auto-synced from vocal onsets — fine-tune by tapping a line"
-          : "Auto-synced (fallback) — not enough vocal peaks detected; tap lines to adjust",
+        mode === "vad"
+          ? `Auto-synced from ${usingVocals ? "vocal stem" : "audio"} — tap a line to fine-tune`
+          : mode === "merged"
+          ? "Auto-synced (distributed across voiced sections)"
+          : "Auto-synced (rough estimate — upload a vocal stem for best results)",
       );
     } catch (e) {
       console.error(e);

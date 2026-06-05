@@ -14,7 +14,8 @@ import { BackgroundPicker } from "@/components/BackgroundPicker";
 import { StylePanel } from "@/components/StylePanel";
 import { defaultProject, type KaraokeProject } from "@/lib/karaoke-types";
 import { exportKaraokeVideo } from "@/lib/export-video";
-import { popLoad, sanitizeForSave } from "@/lib/project-storage";
+import { popLoad, rehydrateProject, sanitizeForSave } from "@/lib/project-storage";
+import { uploadMedia } from "@/lib/media-upload";
 import { supabase } from "@/integrations/supabase/client";
 import type { User } from "@supabase/supabase-js";
 import { toast } from "sonner";
@@ -57,7 +58,21 @@ function Home() {
       const params = new URLSearchParams(window.location.search);
       const id = params.get("load");
       if (id) setProjectId(id);
-      toast.message("Project loaded — re-upload your audio and background to continue.");
+      // Re-mint signed URLs from cloud paths
+      rehydrateProject(loaded).then((rehydrated) => {
+        setProject(rehydrated);
+        const hasCloud =
+          rehydrated.audioPath ||
+          rehydrated.background.path ||
+          rehydrated.stems.vocals?.path ||
+          rehydrated.stems.backing?.path ||
+          rehydrated.stems.instruments?.path;
+        toast.message(
+          hasCloud
+            ? "Project loaded from cloud"
+            : "Project loaded — re-upload your audio and background to continue.",
+        );
+      });
     }
   }, []);
 
@@ -82,6 +97,7 @@ function Home() {
       const payload = {
         user_id: user.id,
         name,
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
         data: sanitizeForSave(project) as any,
       };
       if (projectId) {
@@ -101,15 +117,26 @@ function Home() {
         setProjectId(data.id);
         toast.success("Saved to your account");
       }
-    } catch (err: any) {
-      toast.error(err?.message || "Save failed");
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Save failed";
+      toast.error(msg);
     } finally {
       setSaving(false);
     }
   };
 
-  const uploadAudio = (file: File) => {
-    setProject({ ...project, audioUrl: URL.createObjectURL(file) });
+  const uploadAudio = async (file: File) => {
+    const localUrl = URL.createObjectURL(file);
+    setProject({ ...project, audioUrl: localUrl, audioPath: null });
+    if (!user) return;
+    try {
+      const { path, url } = await uploadMedia(user.id, file, "audio");
+      setProject({ ...project, audioUrl: url, audioPath: path });
+      toast.success("Audio uploaded to cloud");
+    } catch (e) {
+      console.error(e);
+      toast.error("Cloud upload failed — using local file only");
+    }
   };
 
   const handleExport = async () => {
