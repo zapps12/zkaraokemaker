@@ -168,10 +168,7 @@ export function LyricsSync({ project, setProject }: Props) {
       const curve = smooth(novelty, 2);
       const sortedNovelty = Array.from(curve).sort((a, b) => a - b);
       const threshold = sortedNovelty[Math.floor(sortedNovelty.length * 0.68)] || 0;
-      const minGapSec = Math.max(
-        0.45,
-        Math.min(2.2, (duration / project.lines.length) * 0.32),
-      );
+      const minGapSec = Math.max(0.45, Math.min(2.2, (duration / project.lines.length) * 0.32));
       const minGapFrames = Math.max(1, Math.floor((minGapSec * 1000) / hopMs));
 
       type Candidate = { time: number; strength: number };
@@ -195,9 +192,7 @@ export function LyricsSync({ project, setProject }: Props) {
         time: Math.max(0, Math.min(duration - 0.25, time)),
         strength: 0.15 + (lineWeights[i] / Math.max(...lineWeights)) * 0.15,
       }));
-      const anchors = [...candidates, ...extraAnchors].sort(
-        (a, b) => a.time - b.time,
-      );
+      const anchors = [...candidates, ...extraAnchors].sort((a, b) => a.time - b.time);
 
       const chosen: number[] = [];
       let searchStart = 0;
@@ -263,7 +258,7 @@ export function LyricsSync({ project, setProject }: Props) {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [nextIdx, time, project.lines]);
+  }, [markCurrent]);
 
   if (!project.audioUrl) {
     return (
