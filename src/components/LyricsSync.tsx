@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import type { KaraokeProject } from "@/lib/karaoke-types";
 import { Button } from "@/components/ui/button";
-import { Play, Pause, SkipBack, RotateCcw, Check } from "lucide-react";
+import { Play, Pause, SkipBack, RotateCcw, Check, Wand2 } from "lucide-react";
+import { toast } from "sonner";
 
 interface Props {
   project: KaraokeProject;
