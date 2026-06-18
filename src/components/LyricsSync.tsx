@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { KaraokeProject } from "@/lib/karaoke-types";
 import { Button } from "@/components/ui/button";
 import { Play, Pause, SkipBack, RotateCcw, Check, Wand2 } from "lucide-react";
@@ -86,12 +86,12 @@ export function LyricsSync({ project, setProject }: Props) {
     else a.pause();
   };
 
-  const markCurrent = () => {
+  const markCurrent = useCallback(() => {
     if (nextIdx >= project.lines.length) return;
     const lines = project.lines.map((l, i) => (i === nextIdx ? { ...l, time } : l));
     setProject({ ...project, lines });
     setNextIdx(nextIdx + 1);
-  };
+  }, [nextIdx, project, setProject, time]);
 
   const resetSync = () => {
     setProject({
@@ -140,7 +140,10 @@ export function LyricsSync({ project, setProject }: Props) {
         return Math.max(1, Math.max(words, syllables * 0.75));
       });
       const totalWeight = lineWeights.reduce((sum, weight) => sum + weight, 0);
-      const intro = Math.min(syncSource.kind === "stem" && syncSource.key === "vocals" ? 4 : 10, Math.max(0.8, duration * 0.035));
+      const intro = Math.min(
+        syncSource.kind === "stem" && syncSource.key === "vocals" ? 4 : 10,
+        Math.max(0.8, duration * 0.035),
+      );
       const outro = Math.min(8, duration * 0.04);
       const usableDuration = Math.max(1, duration - intro - outro);
       let expectedCursor = intro;
@@ -325,9 +328,15 @@ export function LyricsSync({ project, setProject }: Props) {
   return (
     <div className="space-y-4">
       <audio ref={audioRef} src={playbackSource.url} className="w-full" controls />
-      {project.stems.vocals && primaryStemKey !== "vocals" && <audio ref={vocalsRef} src={project.stems.vocals.url} />}
-      {project.stems.backing && primaryStemKey !== "backing" && <audio ref={backingRef} src={project.stems.backing.url} />}
-      {project.stems.instruments && primaryStemKey !== "instruments" && <audio ref={instrRef} src={project.stems.instruments.url} />}
+      {project.stems.vocals && primaryStemKey !== "vocals" && (
+        <audio ref={vocalsRef} src={project.stems.vocals.url} />
+      )}
+      {project.stems.backing && primaryStemKey !== "backing" && (
+        <audio ref={backingRef} src={project.stems.backing.url} />
+      )}
+      {project.stems.instruments && primaryStemKey !== "instruments" && (
+        <audio ref={instrRef} src={project.stems.instruments.url} />
+      )}
 
       <div className="flex flex-wrap items-center gap-2">
         <Button onClick={togglePlay} size="sm" variant="secondary">

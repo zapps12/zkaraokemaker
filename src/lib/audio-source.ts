@@ -21,7 +21,9 @@ export function getPrimaryAudioSource(project: KaraokeProject): AudioSource | nu
 
 export function getSyncAudioSource(project: KaraokeProject): AudioSource | null {
   const vocals = project.stems.vocals;
-  if (vocals?.url) return { kind: "stem", key: "vocals", stem: vocals, url: vocals.url, label: "vocals" };
+  if (vocals?.url) {
+    return { kind: "stem", key: "vocals", stem: vocals, url: vocals.url, label: "vocals" };
+  }
 
   return getPrimaryAudioSource(project);
 }

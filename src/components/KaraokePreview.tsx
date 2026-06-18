@@ -119,7 +119,10 @@ export function KaraokePreview({ project }: Props) {
         {project.lines.length === 0 ? (
           <p className="text-white/60 text-sm">Add lyrics to see them here</p>
         ) : (
-          <div className="flex flex-col gap-2 max-w-3xl" style={{ fontFamily: project.style.fontFamily }}>
+          <div
+            className="flex flex-col gap-2 max-w-3xl"
+            style={{ fontFamily: project.style.fontFamily }}
+          >
             {[-1, 0, 1].map((offset) => {
               const i = activeIdx + offset;
               const line = project.lines[i];
@@ -154,11 +157,22 @@ export function KaraokePreview({ project }: Props) {
 
       {/* Audio elements */}
       {primarySource && (
-        <audio ref={mainRef} src={primarySource.url} controls className="absolute bottom-0 left-0 w-full" />
+        <audio
+          ref={mainRef}
+          src={primarySource.url}
+          controls
+          className="absolute bottom-0 left-0 w-full"
+        />
       )}
-      {project.stems.vocals && primaryStemKey !== "vocals" && <audio ref={vocalsRef} src={project.stems.vocals.url} />}
-      {project.stems.backing && primaryStemKey !== "backing" && <audio ref={backingRef} src={project.stems.backing.url} />}
-      {project.stems.instruments && primaryStemKey !== "instruments" && <audio ref={instrRef} src={project.stems.instruments.url} />}
+      {project.stems.vocals && primaryStemKey !== "vocals" && (
+        <audio ref={vocalsRef} src={project.stems.vocals.url} />
+      )}
+      {project.stems.backing && primaryStemKey !== "backing" && (
+        <audio ref={backingRef} src={project.stems.backing.url} />
+      )}
+      {project.stems.instruments && primaryStemKey !== "instruments" && (
+        <audio ref={instrRef} src={project.stems.instruments.url} />
+      )}
 
       {!primarySource && (
         <div className="absolute inset-x-0 bottom-0 bg-black/60 p-3 text-center text-xs text-white/70">
