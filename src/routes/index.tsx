@@ -17,6 +17,7 @@ import { exportKaraokeVideo } from "@/lib/export-video";
 import { popLoad, rehydrateProject, sanitizeForSave } from "@/lib/project-storage";
 import { uploadMedia } from "@/lib/media-upload";
 import { supabase } from "@/integrations/supabase/client";
+import { hasPlayableAudio } from "@/lib/audio-source";
 import type { User } from "@supabase/supabase-js";
 import { toast } from "sonner";
 
@@ -140,8 +141,8 @@ function Home() {
   };
 
   const handleExport = async () => {
-    if (!project.audioUrl) {
-      toast.error("Upload an audio file first");
+    if (!hasPlayableAudio(project)) {
+      toast.error("Upload an audio file or stems first");
       return;
     }
     const unsynced = project.lines.some((l) => l.time === null);
@@ -200,7 +201,7 @@ function Home() {
             Make karaoke videos in <span className="text-gradient-brand">minutes</span>
           </h1>
           <p className="mt-3 text-muted-foreground max-w-2xl mx-auto">
-            Sync lyrics to your song, pick a custom background, and mix vocal, backing & instrument stems.
+            Sync lyrics to your song, pick a custom background, and use either a full audio file or stems.
           </p>
         </div>
 
@@ -243,10 +244,10 @@ function Home() {
                 </div>
 
                 <div>
-                  <Label className="text-xs">Audio file</Label>
+                  <Label className="text-xs">Audio file (optional if you upload stems)</Label>
                   <label className="mt-1 flex cursor-pointer items-center justify-center gap-2 rounded-lg border-2 border-dashed border-border bg-background/40 px-4 py-6 text-sm hover:border-primary">
                     <Upload className="size-4 text-primary" />
-                    {project.audioUrl ? "Replace audio" : "Click to upload audio (mp3, wav, m4a)"}
+                    {project.audioUrl ? "Replace audio" : "Upload full song, or skip and use stems"}
                     <input type="file" accept="audio/*,video/*,.mp3,.wav,.m4a,.aac,.ogg,.flac,.mp4,.mov,.webm,.mkv" className="hidden"
                       onChange={(e) => e.target.files?.[0] && uploadAudio(e.target.files[0])} />
                   </label>
@@ -278,7 +279,7 @@ function Home() {
             <div className="rounded-xl border border-border bg-card/40 p-4 text-xs text-muted-foreground space-y-2">
               <p className="font-semibold text-foreground">How it works</p>
               <ol className="list-decimal pl-4 space-y-1">
-                <li>Fill in song info, upload audio, paste lyrics</li>
+                <li>Fill in song info, upload audio or stems, paste lyrics</li>
                 <li>Press <span className="font-mono bg-muted px-1 rounded">Space</span> on each line as the song plays to sync</li>
                 <li>Customize background & style</li>
                 <li>Use the Stems tab to mute/mix vocals, backing, instruments</li>
