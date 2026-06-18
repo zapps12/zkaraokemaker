@@ -267,15 +267,19 @@ function Home() {
                 <div className="grid grid-cols-2 gap-3">
                   <div>
                     <Label className="text-xs">Song name</Label>
-                    <Input value={project.songName}
+                    <Input
+                      value={project.songName}
                       onChange={(e) => setProject({ ...project, songName: e.target.value })}
-                      placeholder="Song title" />
+                      placeholder="Song title"
+                    />
                   </div>
                   <div>
                     <Label className="text-xs">Artist</Label>
-                    <Input value={project.artist}
+                    <Input
+                      value={project.artist}
                       onChange={(e) => setProject({ ...project, artist: e.target.value })}
-                      placeholder="Artist name" />
+                      placeholder="Artist name"
+                    />
                   </div>
                 </div>
 
@@ -284,17 +288,23 @@ function Home() {
                   <label className="mt-1 flex cursor-pointer items-center justify-center gap-2 rounded-lg border-2 border-dashed border-border bg-background/40 px-4 py-6 text-sm hover:border-primary">
                     <Upload className="size-4 text-primary" />
                     {project.audioUrl ? "Replace audio" : "Upload full song, or skip and use stems"}
-                    <input type="file" accept="audio/*,video/*,.mp3,.wav,.m4a,.aac,.ogg,.flac,.mp4,.mov,.webm,.mkv" className="hidden"
-                      onChange={(e) => e.target.files?.[0] && uploadAudio(e.target.files[0])} />
+                    <input
+                      type="file"
+                      accept="audio/*,video/*,.mp3,.wav,.m4a,.aac,.ogg,.flac,.mp4,.mov,.webm,.mkv"
+                      className="hidden"
+                      onChange={(e) => e.target.files?.[0] && uploadAudio(e.target.files[0])}
+                    />
                   </label>
                 </div>
 
                 <div>
                   <Label className="text-xs">Lyrics (one line per row)</Label>
-                  <Textarea value={lyricsText}
+                  <Textarea
+                    value={lyricsText}
                     onChange={(e) => updateLines(e.target.value)}
                     placeholder={"Paste your lyrics here\nOne line per row\nEach row = one karaoke caption"}
-                    className="min-h-[200px] font-mono text-sm" />
+                    className="min-h-[200px] font-mono text-sm"
+                  />
                   <p className="mt-1 text-xs text-muted-foreground">{project.lines.length} lines</p>
                 </div>
               </TabsContent>
@@ -316,7 +326,10 @@ function Home() {
               <p className="font-semibold text-foreground">How it works</p>
               <ol className="list-decimal pl-4 space-y-1">
                 <li>Fill in song info, upload audio or stems, paste lyrics</li>
-                <li>Press <span className="font-mono bg-muted px-1 rounded">Space</span> on each line as the song plays to sync</li>
+                <li>
+                  Press <span className="font-mono bg-muted px-1 rounded">Space</span> on each
+                  line as the song plays to sync
+                </li>
                 <li>Customize background & style</li>
                 <li>Use the Stems tab to mute/mix vocals, backing, instruments</li>
               </ol>
