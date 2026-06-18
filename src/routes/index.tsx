@@ -237,7 +237,8 @@ function Home() {
             Make karaoke videos in <span className="text-gradient-brand">minutes</span>
           </h1>
           <p className="mt-3 text-muted-foreground max-w-2xl mx-auto">
-            Sync lyrics to your song, pick a custom background, and use either a full audio file or stems.
+            Sync lyrics to your song, pick a custom background, and use either a full audio file
+            or stems.
           </p>
         </div>
 
@@ -302,7 +303,9 @@ function Home() {
                   <Textarea
                     value={lyricsText}
                     onChange={(e) => updateLines(e.target.value)}
-                    placeholder={"Paste your lyrics here\nOne line per row\nEach row = one karaoke caption"}
+                    placeholder={
+                      "Paste your lyrics here\nOne line per row\nEach row = one karaoke caption"
+                    }
                     className="min-h-[200px] font-mono text-sm"
                   />
                   <p className="mt-1 text-xs text-muted-foreground">{project.lines.length} lines</p>
@@ -327,8 +330,8 @@ function Home() {
               <ol className="list-decimal pl-4 space-y-1">
                 <li>Fill in song info, upload audio or stems, paste lyrics</li>
                 <li>
-                  Press <span className="font-mono bg-muted px-1 rounded">Space</span> on each
-                  line as the song plays to sync
+                  Press <span className="font-mono bg-muted px-1 rounded">Space</span> on each line
+                  as the song plays to sync
                 </li>
                 <li>Customize background & style</li>
                 <li>Use the Stems tab to mute/mix vocals, backing, instruments</li>
