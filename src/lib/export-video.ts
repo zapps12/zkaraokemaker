@@ -1,4 +1,5 @@
 import type { KaraokeProject } from "./karaoke-types";
+import { getPrimaryAudioSource, type StemKey } from "./audio-source";
 
 export interface ExportOptions {
   width?: number;
@@ -85,7 +86,8 @@ function pickMime(): { mime: string; ext: string } {
 }
 
 export async function exportKaraokeVideo(project: KaraokeProject, opts: ExportOptions = {}) {
-  if (!project.audioUrl) throw new Error("Upload an audio file first");
+  const primarySource = getPrimaryAudioSource(project);
+  if (!primarySource) throw new Error("Upload an audio file or stems first");
 
   const fps = opts.fps ?? 30;
   const canvas = document.createElement("canvas");
@@ -107,16 +109,25 @@ export async function exportKaraokeVideo(project: KaraokeProject, opts: ExportOp
   const audioCtx = new AC();
   const dest = audioCtx.createMediaStreamDestination();
 
-  const main = await loadAudio(project.audioUrl);
+  const main = await loadAudio(primarySource.url);
   const duration = main.duration;
   const mainSrc = audioCtx.createMediaElementSource(main);
-  mainSrc.connect(dest);
-  mainSrc.connect(audioCtx.destination);
+  if (primarySource.kind === "stem") {
+    const gain = audioCtx.createGain();
+    gain.gain.value = primarySource.stem.enabled ? primarySource.stem.volume : 0;
+    mainSrc.connect(gain);
+    gain.connect(dest);
+    gain.connect(audioCtx.destination);
+  } else {
+    mainSrc.connect(dest);
+    mainSrc.connect(audioCtx.destination);
+  }
 
   const stemNodes: HTMLAudioElement[] = [];
+  const primaryStemKey: StemKey | null = primarySource.kind === "stem" ? primarySource.key : null;
   for (const key of ["vocals", "backing", "instruments"] as const) {
     const stem = project.stems[key];
-    if (stem) {
+    if (stem && key !== primaryStemKey) {
       const el = await loadAudio(stem.url);
       const src = audioCtx.createMediaElementSource(el);
       const gain = audioCtx.createGain();
