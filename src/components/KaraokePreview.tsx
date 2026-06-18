@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { KaraokeProject } from "@/lib/karaoke-types";
+import { getPrimaryAudioSource, type StemKey } from "@/lib/audio-source";
 
 interface Props {
   project: KaraokeProject;
@@ -11,6 +12,8 @@ export function KaraokePreview({ project }: Props) {
   const backingRef = useRef<HTMLAudioElement>(null);
   const instrRef = useRef<HTMLAudioElement>(null);
   const bgVideoRef = useRef<HTMLVideoElement>(null);
+  const primarySource = getPrimaryAudioSource(project);
+  const primaryStemKey = primarySource?.kind === "stem" ? primarySource.key : null;
 
   const [currentTime, setCurrentTime] = useState(0);
   const [playing, setPlaying] = useState(false);
@@ -22,13 +25,18 @@ export function KaraokePreview({ project }: Props) {
     const onTime = () => setCurrentTime(main.currentTime);
     const onPlay = () => {
       setPlaying(true);
-      [vocalsRef, backingRef, instrRef].forEach((r) => {
-        if (r.current) {
+      const stemRefs: Array<[StemKey, typeof vocalsRef]> = [
+        ["vocals", vocalsRef],
+        ["backing", backingRef],
+        ["instruments", instrRef],
+      ];
+      stemRefs.forEach(([key, r]) => {
+        if (key !== primaryStemKey && r.current) {
           r.current.currentTime = main.currentTime;
-          r.current.play().catch(() => {});
+          r.current.play().catch(() => undefined);
         }
       });
-      bgVideoRef.current?.play().catch(() => {});
+      bgVideoRef.current?.play().catch(() => undefined);
     };
     const onPause = () => {
       setPlaying(false);
@@ -36,8 +44,13 @@ export function KaraokePreview({ project }: Props) {
       bgVideoRef.current?.pause();
     };
     const onSeek = () => {
-      [vocalsRef, backingRef, instrRef].forEach((r) => {
-        if (r.current) r.current.currentTime = main.currentTime;
+      const stemRefs: Array<[StemKey, typeof vocalsRef]> = [
+        ["vocals", vocalsRef],
+        ["backing", backingRef],
+        ["instruments", instrRef],
+      ];
+      stemRefs.forEach(([key, r]) => {
+        if (key !== primaryStemKey && r.current) r.current.currentTime = main.currentTime;
       });
     };
     main.addEventListener("timeupdate", onTime);
@@ -50,7 +63,7 @@ export function KaraokePreview({ project }: Props) {
       main.removeEventListener("pause", onPause);
       main.removeEventListener("seeked", onSeek);
     };
-  }, [project.audioUrl]);
+  }, [primarySource?.url, primaryStemKey]);
 
   // Apply stem volume/enabled
   useEffect(() => {
@@ -65,7 +78,11 @@ export function KaraokePreview({ project }: Props) {
         ref.current.muted = !stem?.enabled;
       }
     });
-  }, [project.stems]);
+    if (mainRef.current && primarySource?.kind === "stem") {
+      mainRef.current.volume = primarySource.stem.enabled ? primarySource.stem.volume : 0;
+      mainRef.current.muted = !primarySource.stem.enabled;
+    }
+  }, [project.stems, primarySource]);
 
   const activeIdx = (() => {
     let idx = -1;
@@ -136,16 +153,16 @@ export function KaraokePreview({ project }: Props) {
       </div>
 
       {/* Audio elements */}
-      {project.audioUrl && (
-        <audio ref={mainRef} src={project.audioUrl} controls className="absolute bottom-0 left-0 w-full" />
+      {primarySource && (
+        <audio ref={mainRef} src={primarySource.url} controls className="absolute bottom-0 left-0 w-full" />
       )}
-      {project.stems.vocals && <audio ref={vocalsRef} src={project.stems.vocals.url} />}
-      {project.stems.backing && <audio ref={backingRef} src={project.stems.backing.url} />}
-      {project.stems.instruments && <audio ref={instrRef} src={project.stems.instruments.url} />}
+      {project.stems.vocals && primaryStemKey !== "vocals" && <audio ref={vocalsRef} src={project.stems.vocals.url} />}
+      {project.stems.backing && primaryStemKey !== "backing" && <audio ref={backingRef} src={project.stems.backing.url} />}
+      {project.stems.instruments && primaryStemKey !== "instruments" && <audio ref={instrRef} src={project.stems.instruments.url} />}
 
-      {!project.audioUrl && (
+      {!primarySource && (
         <div className="absolute inset-x-0 bottom-0 bg-black/60 p-3 text-center text-xs text-white/70">
-          Upload an audio file to enable playback
+          Upload an audio file or stems to enable playback
         </div>
       )}
     </div>
