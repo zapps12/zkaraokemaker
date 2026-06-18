@@ -105,7 +105,9 @@ export async function exportKaraokeVideo(project: KaraokeProject, opts: ExportOp
   }
 
   // Audio setup with WebAudio mixing
-  const AC = window.AudioContext || (window as any).webkitAudioContext;
+  const AC: typeof AudioContext =
+    window.AudioContext ||
+    (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
   const audioCtx = new AC();
   const dest = audioCtx.createMediaStreamDestination();
 
@@ -147,7 +149,10 @@ export async function exportKaraokeVideo(project: KaraokeProject, opts: ExportOp
   ]);
 
   const { mime, ext } = pickMime();
-  const recorder = new MediaRecorder(stream, mime ? { mimeType: mime, videoBitsPerSecond: 5_000_000 } : undefined);
+  const recorder = new MediaRecorder(
+    stream,
+    mime ? { mimeType: mime, videoBitsPerSecond: 5_000_000 } : undefined,
+  );
   const chunks: Blob[] = [];
   recorder.ondataavailable = (e) => e.data.size > 0 && chunks.push(e.data);
 
@@ -165,7 +170,9 @@ export async function exportKaraokeVideo(project: KaraokeProject, opts: ExportOp
     ctx.fillStyle = project.background.color || "#000";
     ctx.fillRect(0, 0, WIDTH, HEIGHT);
     if (bgImage) drawCover(ctx, bgImage, bgImage.naturalWidth, bgImage.naturalHeight);
-    if (bgVideo && bgVideo.readyState >= 2) drawCover(ctx, bgVideo, bgVideo.videoWidth, bgVideo.videoHeight);
+    if (bgVideo && bgVideo.readyState >= 2) {
+      drawCover(ctx, bgVideo, bgVideo.videoWidth, bgVideo.videoHeight);
+    }
 
     // Dark overlay
     ctx.fillStyle = "rgba(0,0,0,0.4)";
@@ -206,10 +213,26 @@ export async function exportKaraokeVideo(project: KaraokeProject, opts: ExportOp
     const curr = project.lines[activeIdx];
     const next = project.lines[activeIdx + 1];
 
-    if (prev) drawLine(prev.text, HEIGHT / 2 - baseSize * 1.4, Math.round(baseSize * 0.7), style.inactiveColor, 0.5);
+    if (prev) {
+      drawLine(
+        prev.text,
+        HEIGHT / 2 - baseSize * 1.4,
+        Math.round(baseSize * 0.7),
+        style.inactiveColor,
+        0.5,
+      );
+    }
     if (curr) drawLine(curr.text, HEIGHT / 2, baseSize, style.activeColor, 1);
     else if (project.lines.length === 0) drawLine("", HEIGHT / 2, baseSize, style.activeColor, 1);
-    if (next) drawLine(next.text, HEIGHT / 2 + baseSize * 1.4, Math.round(baseSize * 0.7), style.inactiveColor, 0.5);
+    if (next) {
+      drawLine(
+        next.text,
+        HEIGHT / 2 + baseSize * 1.4,
+        Math.round(baseSize * 0.7),
+        style.inactiveColor,
+        0.5,
+      );
+    }
 
     // Song info
     if (project.songName || project.artist) {
