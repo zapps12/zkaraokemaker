@@ -17,6 +17,7 @@ import { exportKaraokeVideo } from "@/lib/export-video";
 import { popLoad, rehydrateProject, sanitizeForSave } from "@/lib/project-storage";
 import { uploadMedia } from "@/lib/media-upload";
 import { supabase } from "@/integrations/supabase/client";
+import { hasPlayableAudio } from "@/lib/audio-source";
 import type { User } from "@supabase/supabase-js";
 import { toast } from "sonner";
 
@@ -24,9 +25,17 @@ export const Route = createFileRoute("/")({
   head: () => ({
     meta: [
       { title: "ZKARAOKE Maker — Create karaoke videos free" },
-      { name: "description", content: "Sync lyrics to any song, customize the background, and mix vocals, backing, and instruments. Free karaoke video maker." },
+      {
+        name: "description",
+        content:
+          "Sync lyrics to any song, customize the background, and mix vocals, backing, and instruments. Free karaoke video maker.",
+      },
       { property: "og:title", content: "ZKARAOKE Maker" },
-      { property: "og:description", content: "Create custom karaoke videos with synced lyrics, custom backgrounds, and stem mixing." },
+      {
+        property: "og:description",
+        content:
+          "Create custom karaoke videos with synced lyrics, custom backgrounds, and stem mixing.",
+      },
     ],
   }),
   component: Home,
@@ -45,7 +54,9 @@ function Home() {
   // Auth subscription
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => setUser(data.session?.user ?? null));
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_e, s) => setUser(s?.user ?? null));
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_e, s) => setUser(s?.user ?? null));
     return () => subscription.unsubscribe();
   }, []);
 
@@ -140,8 +151,8 @@ function Home() {
   };
 
   const handleExport = async () => {
-    if (!project.audioUrl) {
-      toast.error("Upload an audio file first");
+    if (!hasPlayableAudio(project)) {
+      toast.error("Upload an audio file or stems first");
       return;
     }
     const unsynced = project.lines.some((l) => l.time === null);
@@ -156,8 +167,9 @@ function Home() {
         onProgress: (p) => setProgress(p),
       });
       toast.success(`Exported .${ext} video — recording happens in real time.`);
-    } catch (err: any) {
-      toast.error(err?.message || "Export failed");
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Export failed";
+      toast.error(msg);
     } finally {
       setExporting(false);
       setProgress(0);
@@ -168,31 +180,56 @@ function Home() {
     <div className="min-h-screen">
       <header className="border-b border-border/50 backdrop-blur-md sticky top-0 z-10 bg-background/60">
         <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-3 gap-2">
-          <Link to="/"><Logo className="h-8 md:h-10" /></Link>
+          <Link to="/">
+            <Logo className="h-8 md:h-10" />
+          </Link>
           <div className="flex items-center gap-2">
             {user ? (
               <>
                 <Button asChild variant="ghost" size="sm" className="gap-2 hidden sm:inline-flex">
-                  <Link to="/projects"><FolderOpen className="size-4" /> My projects</Link>
+                  <Link to="/projects">
+                    <FolderOpen className="size-4" /> My projects
+                  </Link>
                 </Button>
-                <Button onClick={handleSave} disabled={saving} variant="outline" size="sm" className="gap-2">
-                  {saving ? <Loader2 className="size-4 animate-spin" /> : <Cloud className="size-4" />}
+                <Button
+                  onClick={handleSave}
+                  disabled={saving}
+                  variant="outline"
+                  size="sm"
+                  className="gap-2"
+                >
+                  {saving ? (
+                    <Loader2 className="size-4 animate-spin" />
+                  ) : (
+                    <Cloud className="size-4" />
+                  )}
                   {projectId ? "Update" : "Save"}
                 </Button>
               </>
             ) : (
               <Button asChild variant="outline" size="sm" className="gap-2">
-                <Link to="/auth"><LogIn className="size-4" /> Sign in</Link>
+                <Link to="/auth">
+                  <LogIn className="size-4" /> Sign in
+                </Link>
               </Button>
             )}
-            <Button onClick={handleExport} disabled={exporting} variant="default" size="sm" className="gap-2">
-              {exporting ? <Loader2 className="size-4 animate-spin" /> : <Download className="size-4" />}
+            <Button
+              onClick={handleExport}
+              disabled={exporting}
+              variant="default"
+              size="sm"
+              className="gap-2"
+            >
+              {exporting ? (
+                <Loader2 className="size-4 animate-spin" />
+              ) : (
+                <Download className="size-4" />
+              )}
               {exporting ? `${Math.round(progress * 100)}%` : "Export MP4"}
             </Button>
           </div>
         </div>
       </header>
-
 
       <main className="mx-auto max-w-7xl px-4 py-6 md:py-10">
         <div className="mb-8 text-center">
@@ -200,7 +237,8 @@ function Home() {
             Make karaoke videos in <span className="text-gradient-brand">minutes</span>
           </h1>
           <p className="mt-3 text-muted-foreground max-w-2xl mx-auto">
-            Sync lyrics to your song, pick a custom background, and mix vocal, backing & instrument stems.
+            Sync lyrics to your song, pick a custom background, and use either a full audio file or
+            stems.
           </p>
         </div>
 
@@ -230,34 +268,46 @@ function Home() {
                 <div className="grid grid-cols-2 gap-3">
                   <div>
                     <Label className="text-xs">Song name</Label>
-                    <Input value={project.songName}
+                    <Input
+                      value={project.songName}
                       onChange={(e) => setProject({ ...project, songName: e.target.value })}
-                      placeholder="Song title" />
+                      placeholder="Song title"
+                    />
                   </div>
                   <div>
                     <Label className="text-xs">Artist</Label>
-                    <Input value={project.artist}
+                    <Input
+                      value={project.artist}
                       onChange={(e) => setProject({ ...project, artist: e.target.value })}
-                      placeholder="Artist name" />
+                      placeholder="Artist name"
+                    />
                   </div>
                 </div>
 
                 <div>
-                  <Label className="text-xs">Audio file</Label>
+                  <Label className="text-xs">Audio file (optional if you upload stems)</Label>
                   <label className="mt-1 flex cursor-pointer items-center justify-center gap-2 rounded-lg border-2 border-dashed border-border bg-background/40 px-4 py-6 text-sm hover:border-primary">
                     <Upload className="size-4 text-primary" />
-                    {project.audioUrl ? "Replace audio" : "Click to upload audio (mp3, wav, m4a)"}
-                    <input type="file" accept="audio/*,video/*,.mp3,.wav,.m4a,.aac,.ogg,.flac,.mp4,.mov,.webm,.mkv" className="hidden"
-                      onChange={(e) => e.target.files?.[0] && uploadAudio(e.target.files[0])} />
+                    {project.audioUrl ? "Replace audio" : "Upload full song, or skip and use stems"}
+                    <input
+                      type="file"
+                      accept="audio/*,video/*,.mp3,.wav,.m4a,.aac,.ogg,.flac,.mp4,.mov,.webm,.mkv"
+                      className="hidden"
+                      onChange={(e) => e.target.files?.[0] && uploadAudio(e.target.files[0])}
+                    />
                   </label>
                 </div>
 
                 <div>
                   <Label className="text-xs">Lyrics (one line per row)</Label>
-                  <Textarea value={lyricsText}
+                  <Textarea
+                    value={lyricsText}
                     onChange={(e) => updateLines(e.target.value)}
-                    placeholder={"Paste your lyrics here\nOne line per row\nEach row = one karaoke caption"}
-                    className="min-h-[200px] font-mono text-sm" />
+                    placeholder={
+                      "Paste your lyrics here\nOne line per row\nEach row = one karaoke caption"
+                    }
+                    className="min-h-[200px] font-mono text-sm"
+                  />
                   <p className="mt-1 text-xs text-muted-foreground">{project.lines.length} lines</p>
                 </div>
               </TabsContent>
@@ -278,8 +328,11 @@ function Home() {
             <div className="rounded-xl border border-border bg-card/40 p-4 text-xs text-muted-foreground space-y-2">
               <p className="font-semibold text-foreground">How it works</p>
               <ol className="list-decimal pl-4 space-y-1">
-                <li>Fill in song info, upload audio, paste lyrics</li>
-                <li>Press <span className="font-mono bg-muted px-1 rounded">Space</span> on each line as the song plays to sync</li>
+                <li>Fill in song info, upload audio or stems, paste lyrics</li>
+                <li>
+                  Press <span className="font-mono bg-muted px-1 rounded">Space</span> on each line
+                  as the song plays to sync
+                </li>
                 <li>Customize background & style</li>
                 <li>Use the Stems tab to mute/mix vocals, backing, instruments</li>
               </ol>
