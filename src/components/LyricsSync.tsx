@@ -3,6 +3,7 @@ import type { KaraokeProject } from "@/lib/karaoke-types";
 import { Button } from "@/components/ui/button";
 import { Play, Pause, SkipBack, RotateCcw, Check, Wand2 } from "lucide-react";
 import { toast } from "sonner";
+import { getPrimaryAudioSource, getSyncAudioSource } from "@/lib/audio-source";
 
 interface Props {
   project: KaraokeProject;
@@ -14,6 +15,8 @@ export function LyricsSync({ project, setProject }: Props) {
   const [time, setTime] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [nextIdx, setNextIdx] = useState(0);
+  const playbackSource = getPrimaryAudioSource(project);
+  const syncSource = getSyncAudioSource(project);
 
   useEffect(() => {
     const a = audioRef.current;
@@ -29,7 +32,7 @@ export function LyricsSync({ project, setProject }: Props) {
       a.removeEventListener("play", onPlay);
       a.removeEventListener("pause", onPause);
     };
-  }, [project.audioUrl]);
+  }, [playbackSource?.url]);
 
   const togglePlay = () => {
     const a = audioRef.current;
@@ -57,14 +60,13 @@ export function LyricsSync({ project, setProject }: Props) {
 
   const autoSync = async () => {
     if (!project.lines.length) return;
-    const sourceUrl = project.stems.vocals?.url || project.audioUrl;
-    if (!sourceUrl) {
-      toast.error("Upload audio first");
+    if (!syncSource) {
+      toast.error("Upload audio or stems first");
       return;
     }
     setSyncing(true);
     try {
-      const res = await fetch(sourceUrl);
+      const res = await fetch(syncSource.url);
       const buf = await res.arrayBuffer();
       const Ctx: typeof AudioContext =
         (
@@ -93,7 +95,7 @@ export function LyricsSync({ project, setProject }: Props) {
         return Math.max(1, Math.max(words, syllables * 0.75));
       });
       const totalWeight = lineWeights.reduce((sum, weight) => sum + weight, 0);
-      const intro = Math.min(10, Math.max(1.5, duration * 0.04));
+      const intro = Math.min(syncSource.kind === "stem" && syncSource.key === "vocals" ? 4 : 10, Math.max(0.8, duration * 0.035));
       const outro = Math.min(8, duration * 0.04);
       const usableDuration = Math.max(1, duration - intro - outro);
       let expectedCursor = intro;
@@ -230,7 +232,7 @@ export function LyricsSync({ project, setProject }: Props) {
       const lines = project.lines.map((line, i) => ({ ...line, time: chosen[i] ?? null }));
       setProject({ ...project, lines });
       setNextIdx(project.lines.length);
-      toast.success("Auto-synced with the new phrase matcher — tap any line to fine-tune");
+      toast.success(`Auto-synced from ${syncSource.label} — tap any line to fine-tune`);
     } catch (e) {
       console.error(e);
       toast.error("Auto-sync failed — try again");
@@ -260,10 +262,10 @@ export function LyricsSync({ project, setProject }: Props) {
     return () => window.removeEventListener("keydown", onKey);
   }, [markCurrent]);
 
-  if (!project.audioUrl) {
+  if (!playbackSource) {
     return (
       <div className="rounded-xl border border-dashed border-border bg-card/50 p-8 text-center text-muted-foreground">
-        Upload an audio file in step 1 to start syncing
+        Upload an audio file or stems to start syncing
       </div>
     );
   }
@@ -277,7 +279,7 @@ export function LyricsSync({ project, setProject }: Props) {
 
   return (
     <div className="space-y-4">
-      <audio ref={audioRef} src={project.audioUrl} className="w-full" controls />
+      <audio ref={audioRef} src={playbackSource.url} className="w-full" controls />
 
       <div className="flex flex-wrap items-center gap-2">
         <Button onClick={togglePlay} size="sm" variant="secondary">
