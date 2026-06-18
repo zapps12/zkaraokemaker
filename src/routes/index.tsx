@@ -237,8 +237,8 @@ function Home() {
             Make karaoke videos in <span className="text-gradient-brand">minutes</span>
           </h1>
           <p className="mt-3 text-muted-foreground max-w-2xl mx-auto">
-            Sync lyrics to your song, pick a custom background, and use either a full audio file
-            or stems.
+            Sync lyrics to your song, pick a custom background, and use either a full audio file or
+            stems.
           </p>
         </div>
 
