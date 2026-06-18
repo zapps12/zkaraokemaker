@@ -25,9 +25,17 @@ export const Route = createFileRoute("/")({
   head: () => ({
     meta: [
       { title: "ZKARAOKE Maker — Create karaoke videos free" },
-      { name: "description", content: "Sync lyrics to any song, customize the background, and mix vocals, backing, and instruments. Free karaoke video maker." },
+      {
+        name: "description",
+        content:
+          "Sync lyrics to any song, customize the background, and mix vocals, backing, and instruments. Free karaoke video maker.",
+      },
       { property: "og:title", content: "ZKARAOKE Maker" },
-      { property: "og:description", content: "Create custom karaoke videos with synced lyrics, custom backgrounds, and stem mixing." },
+      {
+        property: "og:description",
+        content:
+          "Create custom karaoke videos with synced lyrics, custom backgrounds, and stem mixing.",
+      },
     ],
   }),
   component: Home,
@@ -46,7 +54,9 @@ function Home() {
   // Auth subscription
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => setUser(data.session?.user ?? null));
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_e, s) => setUser(s?.user ?? null));
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_e, s) => setUser(s?.user ?? null));
     return () => subscription.unsubscribe();
   }, []);
 
@@ -157,8 +167,9 @@ function Home() {
         onProgress: (p) => setProgress(p),
       });
       toast.success(`Exported .${ext} video — recording happens in real time.`);
-    } catch (err: any) {
-      toast.error(err?.message || "Export failed");
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Export failed";
+      toast.error(msg);
     } finally {
       setExporting(false);
       setProgress(0);
