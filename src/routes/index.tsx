@@ -180,31 +180,56 @@ function Home() {
     <div className="min-h-screen">
       <header className="border-b border-border/50 backdrop-blur-md sticky top-0 z-10 bg-background/60">
         <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-3 gap-2">
-          <Link to="/"><Logo className="h-8 md:h-10" /></Link>
+          <Link to="/">
+            <Logo className="h-8 md:h-10" />
+          </Link>
           <div className="flex items-center gap-2">
             {user ? (
               <>
                 <Button asChild variant="ghost" size="sm" className="gap-2 hidden sm:inline-flex">
-                  <Link to="/projects"><FolderOpen className="size-4" /> My projects</Link>
+                  <Link to="/projects">
+                    <FolderOpen className="size-4" /> My projects
+                  </Link>
                 </Button>
-                <Button onClick={handleSave} disabled={saving} variant="outline" size="sm" className="gap-2">
-                  {saving ? <Loader2 className="size-4 animate-spin" /> : <Cloud className="size-4" />}
+                <Button
+                  onClick={handleSave}
+                  disabled={saving}
+                  variant="outline"
+                  size="sm"
+                  className="gap-2"
+                >
+                  {saving ? (
+                    <Loader2 className="size-4 animate-spin" />
+                  ) : (
+                    <Cloud className="size-4" />
+                  )}
                   {projectId ? "Update" : "Save"}
                 </Button>
               </>
             ) : (
               <Button asChild variant="outline" size="sm" className="gap-2">
-                <Link to="/auth"><LogIn className="size-4" /> Sign in</Link>
+                <Link to="/auth">
+                  <LogIn className="size-4" /> Sign in
+                </Link>
               </Button>
             )}
-            <Button onClick={handleExport} disabled={exporting} variant="default" size="sm" className="gap-2">
-              {exporting ? <Loader2 className="size-4 animate-spin" /> : <Download className="size-4" />}
+            <Button
+              onClick={handleExport}
+              disabled={exporting}
+              variant="default"
+              size="sm"
+              className="gap-2"
+            >
+              {exporting ? (
+                <Loader2 className="size-4 animate-spin" />
+              ) : (
+                <Download className="size-4" />
+              )}
               {exporting ? `${Math.round(progress * 100)}%` : "Export MP4"}
             </Button>
           </div>
         </div>
       </header>
-
 
       <main className="mx-auto max-w-7xl px-4 py-6 md:py-10">
         <div className="mb-8 text-center">
