@@ -214,6 +214,14 @@ function Home() {
               </Button>
             )}
             <Button
+              onClick={handleExportLrc}
+              variant="outline"
+              size="sm"
+              className="gap-2"
+            >
+              <FileText className="size-4" /> .LRC
+            </Button>
+            <Button
               onClick={handleExport}
               disabled={exporting}
               variant="default"
@@ -227,6 +235,7 @@ function Home() {
               )}
               {exporting ? `${Math.round(progress * 100)}%` : "Export MP4"}
             </Button>
+
           </div>
         </div>
       </header>
