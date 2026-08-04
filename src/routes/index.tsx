@@ -15,8 +15,10 @@ import {
   FolderOpen,
   LogIn,
   FileText,
+  FileUp,
 } from "lucide-react";
-import { downloadLrc } from "@/lib/export-lrc";
+import { downloadLrc, parseLrc } from "@/lib/export-lrc";
+
 
 import { KaraokePreview } from "@/components/KaraokePreview";
 import { LyricsSync } from "@/components/LyricsSync";
