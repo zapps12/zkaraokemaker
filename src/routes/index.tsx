@@ -189,6 +189,9 @@ function Home() {
         artist: project.artist || parsed.artist || "",
         lines: parsed.lines,
       });
+      setLyricsText(parsed.lines.map((l) => l.text).join("\n"));
+
+      });
       const timed = parsed.lines.filter((l) => l.time !== null).length;
       toast.success(`Imported ${parsed.lines.length} lines (${timed} timestamped)`);
     } catch (e) {
