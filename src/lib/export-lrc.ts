@@ -26,7 +26,7 @@ export function buildLrc(project: KaraokeProject) {
 
 export function downloadLrc(project: KaraokeProject) {
   const content = buildLrc(project);
-  const blob = new Blob([content], { type: "text/plain;charset=utf-8" });
+  const blob = new Blob([content], { type: "application/octet-stream" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   const base = [project.artist, project.songName].filter(Boolean).join(" - ") || "karaoke";

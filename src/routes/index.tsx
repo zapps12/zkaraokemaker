@@ -266,7 +266,7 @@ function Home() {
             <input
               ref={lrcInputRef}
               type="file"
-              accept=".lrc,text/plain"
+              accept=".lrc,.txt,text/plain,application/octet-stream,*/*"
               className="hidden"
               onChange={(e) => {
                 void handleImportLrc(e.target.files?.[0]);
