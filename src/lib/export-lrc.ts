@@ -12,7 +12,7 @@ function stamp(t: number) {
 
 export function buildLrc(project: KaraokeProject) {
   const header: string[] = [];
-  if (project.title) header.push(`[ti:${project.title}]`);
+  if (project.songName) header.push(`[ti:${project.songName}]`);
   if (project.artist) header.push(`[ar:${project.artist}]`);
   header.push("[re:ZKARAOKE Maker]");
 
@@ -29,7 +29,7 @@ export function downloadLrc(project: KaraokeProject) {
   const blob = new Blob([content], { type: "text/plain;charset=utf-8" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
-  const base = [project.artist, project.title].filter(Boolean).join(" - ") || "karaoke";
+  const base = [project.artist, project.songName].filter(Boolean).join(" - ") || "karaoke";
   a.href = url;
   a.download = `${base.replace(/[\\/:*?"<>|]/g, "_")}.lrc`;
   document.body.appendChild(a);
