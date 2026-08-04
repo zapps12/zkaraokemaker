@@ -262,14 +262,28 @@ function Home() {
                 </Link>
               </Button>
             )}
+            <input
+              ref={lrcInputRef}
+              type="file"
+              accept=".lrc,text/plain"
+              className="hidden"
+              onChange={(e) => {
+                void handleImportLrc(e.target.files?.[0]);
+                e.target.value = "";
+              }}
+            />
             <Button
-              onClick={handleExportLrc}
+              onClick={() => lrcInputRef.current?.click()}
               variant="outline"
               size="sm"
               className="gap-2"
             >
+              <FileUp className="size-4" /> Import .LRC
+            </Button>
+            <Button onClick={handleExportLrc} variant="outline" size="sm" className="gap-2">
               <FileText className="size-4" /> .LRC
             </Button>
+
             <Button
               onClick={handleExport}
               disabled={exporting}
