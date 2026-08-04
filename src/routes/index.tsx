@@ -173,6 +173,31 @@ function Home() {
     toast.success(`Exported .lrc with ${synced.length} timestamped lines`);
   };
 
+  const lrcInputRef = useRef<HTMLInputElement>(null);
+
+  const handleImportLrc = async (file: File | undefined) => {
+    if (!file) return;
+    try {
+      const parsed = parseLrc(await file.text());
+      if (parsed.lines.length === 0) {
+        toast.error("No lyrics found in that .lrc file");
+        return;
+      }
+      setProject({
+        ...project,
+        songName: project.songName || parsed.songName || "",
+        artist: project.artist || parsed.artist || "",
+        lines: parsed.lines,
+      });
+      const timed = parsed.lines.filter((l) => l.time !== null).length;
+      toast.success(`Imported ${parsed.lines.length} lines (${timed} timestamped)`);
+    } catch (e) {
+      console.error(e);
+      toast.error("Couldn't read that .lrc file");
+    }
+  };
+
+
   const handleExport = async () => {
 
     if (!hasPlayableAudio(project)) {
