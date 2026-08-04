@@ -6,7 +6,18 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
-import { Upload, Music2, Download, Loader2, Cloud, FolderOpen, LogIn } from "lucide-react";
+import {
+  Upload,
+  Music2,
+  Download,
+  Loader2,
+  Cloud,
+  FolderOpen,
+  LogIn,
+  FileText,
+} from "lucide-react";
+import { downloadLrc } from "@/lib/export-lrc";
+
 import { KaraokePreview } from "@/components/KaraokePreview";
 import { LyricsSync } from "@/components/LyricsSync";
 import { StemMixer } from "@/components/StemMixer";
@@ -150,7 +161,18 @@ function Home() {
     }
   };
 
+  const handleExportLrc = () => {
+    const synced = project.lines.filter((l) => l.time !== null);
+    if (synced.length === 0) {
+      toast.error("Sync at least one lyric line first");
+      return;
+    }
+    downloadLrc(project);
+    toast.success(`Exported .lrc with ${synced.length} timestamped lines`);
+  };
+
   const handleExport = async () => {
+
     if (!hasPlayableAudio(project)) {
       toast.error("Upload an audio file or stems first");
       return;
@@ -214,6 +236,14 @@ function Home() {
               </Button>
             )}
             <Button
+              onClick={handleExportLrc}
+              variant="outline"
+              size="sm"
+              className="gap-2"
+            >
+              <FileText className="size-4" /> .LRC
+            </Button>
+            <Button
               onClick={handleExport}
               disabled={exporting}
               variant="default"
@@ -227,6 +257,7 @@ function Home() {
               )}
               {exporting ? `${Math.round(progress * 100)}%` : "Export MP4"}
             </Button>
+
           </div>
         </div>
       </header>
