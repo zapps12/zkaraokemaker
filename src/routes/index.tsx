@@ -6,7 +6,18 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
-import { Upload, Music2, Download, Loader2, Cloud, FolderOpen, LogIn } from "lucide-react";
+import {
+  Upload,
+  Music2,
+  Download,
+  Loader2,
+  Cloud,
+  FolderOpen,
+  LogIn,
+  FileText,
+} from "lucide-react";
+import { downloadLrc } from "@/lib/export-lrc";
+
 import { KaraokePreview } from "@/components/KaraokePreview";
 import { LyricsSync } from "@/components/LyricsSync";
 import { StemMixer } from "@/components/StemMixer";
