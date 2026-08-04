@@ -1,5 +1,5 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Logo } from "@/components/Logo";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -15,8 +15,10 @@ import {
   FolderOpen,
   LogIn,
   FileText,
+  FileUp,
 } from "lucide-react";
-import { downloadLrc } from "@/lib/export-lrc";
+import { downloadLrc, parseLrc } from "@/lib/export-lrc";
+
 
 import { KaraokePreview } from "@/components/KaraokePreview";
 import { LyricsSync } from "@/components/LyricsSync";
@@ -171,6 +173,32 @@ function Home() {
     toast.success(`Exported .lrc with ${synced.length} timestamped lines`);
   };
 
+  const lrcInputRef = useRef<HTMLInputElement>(null);
+
+  const handleImportLrc = async (file: File | undefined) => {
+    if (!file) return;
+    try {
+      const parsed = parseLrc(await file.text());
+      if (parsed.lines.length === 0) {
+        toast.error("No lyrics found in that .lrc file");
+        return;
+      }
+      setProject({
+        ...project,
+        songName: project.songName || parsed.songName || "",
+        artist: project.artist || parsed.artist || "",
+        lines: parsed.lines,
+      });
+      setLyricsText(parsed.lines.map((l) => l.text).join("\n"));
+      const timed = parsed.lines.filter((l) => l.time !== null).length;
+      toast.success(`Imported ${parsed.lines.length} lines (${timed} timestamped)`);
+    } catch (e) {
+      console.error(e);
+      toast.error("Couldn't read that .lrc file");
+    }
+  };
+
+
   const handleExport = async () => {
 
     if (!hasPlayableAudio(project)) {
@@ -235,14 +263,28 @@ function Home() {
                 </Link>
               </Button>
             )}
+            <input
+              ref={lrcInputRef}
+              type="file"
+              accept=".lrc,text/plain"
+              className="hidden"
+              onChange={(e) => {
+                void handleImportLrc(e.target.files?.[0]);
+                e.target.value = "";
+              }}
+            />
             <Button
-              onClick={handleExportLrc}
+              onClick={() => lrcInputRef.current?.click()}
               variant="outline"
               size="sm"
               className="gap-2"
             >
+              <FileUp className="size-4" /> Import .LRC
+            </Button>
+            <Button onClick={handleExportLrc} variant="outline" size="sm" className="gap-2">
               <FileText className="size-4" /> .LRC
             </Button>
+
             <Button
               onClick={handleExport}
               disabled={exporting}
