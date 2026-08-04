@@ -161,7 +161,18 @@ function Home() {
     }
   };
 
+  const handleExportLrc = () => {
+    const synced = project.lines.filter((l) => l.time !== null);
+    if (synced.length === 0) {
+      toast.error("Sync at least one lyric line first");
+      return;
+    }
+    downloadLrc(project);
+    toast.success(`Exported .lrc with ${synced.length} timestamped lines`);
+  };
+
   const handleExport = async () => {
+
     if (!hasPlayableAudio(project)) {
       toast.error("Upload an audio file or stems first");
       return;
