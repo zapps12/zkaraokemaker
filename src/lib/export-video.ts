@@ -188,7 +188,14 @@ export async function exportKaraokeVideo(project: KaraokeProject, opts: ExportOp
     const baseSize = Math.round((style.fontSize / 48) * 64);
     const maxW = WIDTH - 160;
 
-    const drawLine = (text: string, y: number, size: number, color: string, alpha: number) => {
+    const drawLine = (
+      text: string,
+      y: number,
+      size: number,
+      color: string,
+      alpha: number,
+      progress?: number,
+    ) => {
       ctx.font = `bold ${size}px ${style.fontFamily}`;
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
@@ -201,7 +208,21 @@ export async function exportKaraokeVideo(project: KaraokeProject, opts: ExportOp
       const lineH = size * 1.15;
       let yy = y - ((lines.length - 1) * lineH) / 2;
       for (const ln of lines) {
-        ctx.fillText(ln, WIDTH / 2, yy);
+        if (progress === undefined) {
+          ctx.fillText(ln, WIDTH / 2, yy);
+        } else {
+          const lineWidth = ctx.measureText(ln).width;
+          const left = WIDTH / 2 - lineWidth / 2;
+          ctx.fillStyle = style.inactiveColor;
+          ctx.fillText(ln, WIDTH / 2, yy);
+          ctx.save();
+          ctx.beginPath();
+          ctx.rect(left, yy - lineH / 2, lineWidth * progress, lineH);
+          ctx.clip();
+          ctx.fillStyle = style.activeColor;
+          ctx.fillText(ln, WIDTH / 2, yy);
+          ctx.restore();
+        }
         yy += lineH;
       }
       ctx.globalAlpha = 1;
@@ -223,15 +244,13 @@ export async function exportKaraokeVideo(project: KaraokeProject, opts: ExportOp
       );
     }
     if (curr) {
-      drawLine(curr.text, HEIGHT / 2, baseSize, style.activeColor, 1);
-      if (style.showLine !== false) {
-        ctx.font = `bold ${baseSize}px ${style.fontFamily}`;
-        const wrapped = wrapText(ctx, curr.text, maxW);
-        const widest = Math.max(...wrapped.map((ln) => ctx.measureText(ln).width));
-        const h = Math.max(3, Math.round(baseSize * 0.07));
-        ctx.fillStyle = style.lineColor ?? "#ffd84d";
-        ctx.fillRect(WIDTH / 2 - widest / 2, HEIGHT / 2 - h / 2, widest, h);
-      }
+      const nextTimedLine = project.lines
+        .slice(activeIdx + 1)
+        .find((line) => line.time !== null);
+      const start = curr.time ?? t;
+      const end = nextTimedLine?.time ?? duration;
+      const progress = Math.min(1, Math.max(0, (t - start) / Math.max(0.1, end - start)));
+      drawLine(curr.text, HEIGHT / 2, baseSize, style.activeColor, 1, progress);
     }
     else if (project.lines.length === 0) drawLine("", HEIGHT / 2, baseSize, style.activeColor, 1);
     if (next) {
