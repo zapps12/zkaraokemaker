@@ -222,7 +222,17 @@ export async function exportKaraokeVideo(project: KaraokeProject, opts: ExportOp
         0.5,
       );
     }
-    if (curr) drawLine(curr.text, HEIGHT / 2, baseSize, style.activeColor, 1);
+    if (curr) {
+      drawLine(curr.text, HEIGHT / 2, baseSize, style.activeColor, 1);
+      if (style.showLine !== false) {
+        ctx.font = `bold ${baseSize}px ${style.fontFamily}`;
+        const wrapped = wrapText(ctx, curr.text, maxW);
+        const widest = Math.max(...wrapped.map((ln) => ctx.measureText(ln).width));
+        const h = Math.max(3, Math.round(baseSize * 0.07));
+        ctx.fillStyle = style.lineColor ?? "#ffd84d";
+        ctx.fillRect(WIDTH / 2 - widest / 2, HEIGHT / 2 - h / 2, widest, h);
+      }
+    }
     else if (project.lines.length === 0) drawLine("", HEIGHT / 2, baseSize, style.activeColor, 1);
     if (next) {
       drawLine(

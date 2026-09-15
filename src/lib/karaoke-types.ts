@@ -33,6 +33,8 @@ export interface KaraokeProject {
     activeColor: string;
     inactiveColor: string;
     fontSize: number;
+    showLine?: boolean;
+    lineColor?: string;
   };
 }
 
@@ -49,5 +51,7 @@ export const defaultProject = (): KaraokeProject => ({
     activeColor: "#ff4fa3",
     inactiveColor: "#ffffff",
     fontSize: 48,
+    showLine: true,
+    lineColor: "#ffd84d",
   },
 });

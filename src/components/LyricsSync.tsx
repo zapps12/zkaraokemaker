@@ -4,6 +4,8 @@ import { Button } from "@/components/ui/button";
 import { Play, Pause, SkipBack, RotateCcw, Check, Wand2 } from "lucide-react";
 import { toast } from "sonner";
 import { getPrimaryAudioSource, getSyncAudioSource, type StemKey } from "@/lib/audio-source";
+import { decodeToMono, encodeWavBase64, sliceChunk } from "@/lib/audio-wav";
+import { alignLyricsChunk } from "@/lib/lyric-align.functions";
 
 interface Props {
   project: KaraokeProject;
@@ -102,8 +104,9 @@ export function LyricsSync({ project, setProject }: Props) {
   };
 
   const [syncing, setSyncing] = useState(false);
+  const [syncStatus, setSyncStatus] = useState("");
 
-  const autoSync = async () => {
+  const heuristicSync = async () => {
     if (!project.lines.length) return;
     if (!syncSource) {
       toast.error("Upload audio or stems first");
@@ -280,12 +283,98 @@ export function LyricsSync({ project, setProject }: Props) {
       const lines = project.lines.map((line, i) => ({ ...line, time: chosen[i] ?? null }));
       setProject({ ...project, lines });
       setNextIdx(project.lines.length);
-      toast.success(`Auto-synced from ${syncSource.label} — tap any line to fine-tune`);
+      toast.success(`Estimated timings from ${syncSource.label} — tap any line to fine-tune`);
     } catch (e) {
       console.error(e);
       toast.error("Auto-sync failed — try again");
     } finally {
       setSyncing(false);
+    }
+  };
+
+  const autoSync = async () => {
+    if (!project.lines.length) return;
+    if (!syncSource) {
+      toast.error("Upload audio or stems first");
+      return;
+    }
+    setSyncing(true);
+    setSyncStatus("Loading audio…");
+    try {
+      const { data: mono, duration } = await decodeToMono(syncSource.url);
+
+      const CHUNK = 60; // seconds per request
+      const OVERLAP = 3;
+      const times: Array<number | null> = project.lines.map(() => null);
+      let cursor = 0; // first line not yet timed
+      let lastTime = 0;
+
+      for (let start = 0; start < duration && cursor < project.lines.length; start += CHUNK) {
+        const len = Math.min(CHUNK + OVERLAP, duration - start);
+        if (len < 2) break;
+        setSyncStatus(`Listening ${Math.round((start / duration) * 100)}%`);
+        const batch = project.lines.slice(cursor, cursor + 25).map((l) => l.text);
+        const wav = encodeWavBase64(sliceChunk(mono, start, len));
+        const { results } = await alignLyricsChunk({
+          data: {
+            audioBase64: wav,
+            chunkStartSec: start,
+            chunkDurationSec: len,
+            lines: batch,
+            songName: project.songName || undefined,
+            artist: project.artist || undefined,
+          },
+        });
+        for (const r of results) {
+          const globalIdx = cursor + r.index;
+          if (globalIdx >= project.lines.length) continue;
+          if (r.time <= lastTime) continue;
+          times[globalIdx] = r.time;
+          lastTime = r.time;
+        }
+        // advance past every line we timed in this chunk
+        let advanced = cursor;
+        for (let i = cursor; i < project.lines.length; i++) {
+          if (times[i] !== null) advanced = i + 1;
+        }
+        cursor = advanced;
+      }
+
+      const timedCount = times.filter((t) => t !== null).length;
+      if (timedCount === 0) {
+        toast.error("Couldn't hear those lyrics — falling back to estimated timings");
+        await heuristicSync();
+        return;
+      }
+
+      // Fill gaps by interpolating between known anchors
+      const filled = times.slice();
+      for (let i = 0; i < filled.length; i++) {
+        if (filled[i] !== null) continue;
+        let prev = i - 1;
+        while (prev >= 0 && filled[prev] === null) prev--;
+        let next = i + 1;
+        while (next < filled.length && times[next] === null) next++;
+        const prevT = prev >= 0 ? (filled[prev] as number) : 0;
+        const nextT = next < filled.length ? (times[next] as number) : duration;
+        const span = next < filled.length ? next : filled.length;
+        const steps = span - prev;
+        filled[i] = +(prevT + ((nextT - prevT) * (i - prev)) / Math.max(1, steps)).toFixed(2);
+      }
+
+      setProject({
+        ...project,
+        lines: project.lines.map((l, i) => ({ ...l, time: filled[i] ?? null })),
+      });
+      setNextIdx(project.lines.length);
+      toast.success(`AI synced ${timedCount}/${project.lines.length} lines — tap a line to adjust`);
+    } catch (e) {
+      console.error(e);
+      toast.error("AI sync failed — using estimated timings instead");
+      await heuristicSync();
+    } finally {
+      setSyncing(false);
+      setSyncStatus("");
     }
   };
 
@@ -360,7 +449,7 @@ export function LyricsSync({ project, setProject }: Props) {
           variant="secondary"
           className="gap-1"
         >
-          <Wand2 className="size-4" /> {syncing ? "Analyzing…" : "Auto-sync"}
+          <Wand2 className="size-4" /> {syncing ? syncStatus || "Listening…" : "AI auto-sync"}
         </Button>
         <Button onClick={resetSync} size="sm" variant="ghost">
           <RotateCcw className="size-4" /> Reset
