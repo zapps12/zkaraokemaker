@@ -128,19 +128,31 @@ export function KaraokePreview({ project }: Props) {
               const line = project.lines[i];
               if (!line) return <div key={offset} style={{ height: project.style.fontSize }} />;
               const isActive = offset === 0;
+              const showLine = isActive && project.style.showLine !== false;
               return (
-                <div
-                  key={offset}
-                  className="karaoke-line font-bold leading-tight"
-                  style={{
-                    fontSize: isActive ? project.style.fontSize : project.style.fontSize * 0.7,
-                    color: isActive ? project.style.activeColor : project.style.inactiveColor,
-                    opacity: isActive ? 1 : 0.55,
-                    transform: isActive ? "scale(1.02)" : "scale(1)",
-                    textShadow: "0 2px 20px rgba(0,0,0,0.7)",
-                  }}
-                >
-                  {line.text}
+                <div key={offset} className="relative">
+                  <div
+                    className="karaoke-line font-bold leading-tight"
+                    style={{
+                      fontSize: isActive ? project.style.fontSize : project.style.fontSize * 0.7,
+                      color: isActive ? project.style.activeColor : project.style.inactiveColor,
+                      opacity: isActive ? 1 : 0.55,
+                      transform: isActive ? "scale(1.02)" : "scale(1)",
+                      textShadow: "0 2px 20px rgba(0,0,0,0.7)",
+                    }}
+                  >
+                    {line.text}
+                  </div>
+                  {showLine && (
+                    <div
+                      className="pointer-events-none absolute left-0 right-0 top-1/2 -translate-y-1/2 rounded-full"
+                      style={{
+                        height: Math.max(2, project.style.fontSize * 0.07),
+                        background: project.style.lineColor ?? "#ffd84d",
+                        boxShadow: "0 2px 12px rgba(0,0,0,0.6)",
+                      }}
+                    />
+                  )}
                 </div>
               );
             })}
