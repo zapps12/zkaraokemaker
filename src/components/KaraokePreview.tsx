@@ -92,6 +92,19 @@ export function KaraokePreview({ project }: Props) {
     return idx;
   })();
 
+  const activeProgress = (() => {
+    const activeLine = project.lines[activeIdx];
+    if (!activeLine || activeLine.time === null) return 0;
+    const nextTimedLine = project.lines
+      .slice(activeIdx + 1)
+      .find((line) => line.time !== null);
+    const mediaDuration = mainRef.current?.duration;
+    const end = nextTimedLine?.time
+      ?? (Number.isFinite(mediaDuration) ? mediaDuration : activeLine.time + 5);
+    const span = Math.max(0.1, end - activeLine.time);
+    return Math.min(1, Math.max(0, (currentTime - activeLine.time) / span));
+  })();
+
   const bg = project.background;
 
   return (
@@ -128,14 +141,19 @@ export function KaraokePreview({ project }: Props) {
               const line = project.lines[i];
               if (!line) return <div key={offset} style={{ height: project.style.fontSize }} />;
               const isActive = offset === 0;
-              const showLine = isActive && project.style.showLine !== false;
               return (
-                <div key={offset} className="relative">
+                 <div key={offset} className="relative">
                   <div
                     className="karaoke-line font-bold leading-tight"
                     style={{
                       fontSize: isActive ? project.style.fontSize : project.style.fontSize * 0.7,
-                      color: isActive ? project.style.activeColor : project.style.inactiveColor,
+                       color: project.style.inactiveColor,
+                       backgroundImage: isActive
+                         ? `linear-gradient(90deg, ${project.style.activeColor} 0%, ${project.style.activeColor} ${activeProgress * 100}%, ${project.style.inactiveColor} ${activeProgress * 100}%, ${project.style.inactiveColor} 100%)`
+                         : undefined,
+                       backgroundClip: isActive ? "text" : undefined,
+                       WebkitBackgroundClip: isActive ? "text" : undefined,
+                       WebkitTextFillColor: isActive ? "transparent" : undefined,
                       opacity: isActive ? 1 : 0.55,
                       transform: isActive ? "scale(1.02)" : "scale(1)",
                       textShadow: "0 2px 20px rgba(0,0,0,0.7)",
@@ -143,16 +161,6 @@ export function KaraokePreview({ project }: Props) {
                   >
                     {line.text}
                   </div>
-                  {showLine && (
-                    <div
-                      className="pointer-events-none absolute left-0 right-0 top-1/2 -translate-y-1/2 rounded-full"
-                      style={{
-                        height: Math.max(2, project.style.fontSize * 0.07),
-                        background: project.style.lineColor ?? "#ffd84d",
-                        boxShadow: "0 2px 12px rgba(0,0,0,0.6)",
-                      }}
-                    />
-                  )}
                 </div>
               );
             })}

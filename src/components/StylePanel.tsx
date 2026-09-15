@@ -47,32 +47,6 @@ export function StylePanel({ project, setProject }: Props) {
         </div>
       </div>
       <div>
-        <div className="flex items-center justify-between">
-          <Label className="text-xs">Line across lyrics</Label>
-          <label className="flex items-center gap-2 text-xs text-muted-foreground">
-            <input
-              type="checkbox"
-              checked={project.style.showLine !== false}
-              onChange={(e) => set({ showLine: e.target.checked })}
-            />
-            Show
-          </label>
-        </div>
-        <div className="flex items-center gap-2 mt-1">
-          <Input
-            type="color"
-            value={project.style.lineColor ?? "#ffd84d"}
-            onChange={(e) => set({ lineColor: e.target.value })}
-            className="h-9 w-16 p-1"
-          />
-          <Input
-            value={project.style.lineColor ?? "#ffd84d"}
-            onChange={(e) => set({ lineColor: e.target.value })}
-            className="font-mono"
-          />
-        </div>
-      </div>
-      <div>
         <Label className="text-xs">Font</Label>
         <select
           value={project.style.fontFamily}
