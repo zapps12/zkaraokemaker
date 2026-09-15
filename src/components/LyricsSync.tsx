@@ -449,7 +449,7 @@ export function LyricsSync({ project, setProject }: Props) {
           variant="secondary"
           className="gap-1"
         >
-          <Wand2 className="size-4" /> {syncing ? "Analyzing…" : "Auto-sync"}
+          <Wand2 className="size-4" /> {syncing ? syncStatus || "Listening…" : "AI auto-sync"}
         </Button>
         <Button onClick={resetSync} size="sm" variant="ghost">
           <RotateCcw className="size-4" /> Reset

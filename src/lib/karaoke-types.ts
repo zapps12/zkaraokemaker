@@ -33,6 +33,8 @@ export interface KaraokeProject {
     activeColor: string;
     inactiveColor: string;
     fontSize: number;
+    showLine?: boolean;
+    lineColor?: string;
   };
 }
 
