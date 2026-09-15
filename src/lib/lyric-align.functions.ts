@@ -1,0 +1,111 @@
+import { createServerFn } from "@tanstack/react-start";
+import { z } from "zod";
+
+const Input = z.object({
+  audioBase64: z.string().min(16),
+  chunkStartSec: z.number().min(0),
+  chunkDurationSec: z.number().min(1),
+  lines: z.array(z.string()).min(1).max(40),
+  songName: z.string().optional(),
+  artist: z.string().optional(),
+});
+
+export interface AlignedLine {
+  index: number;
+  time: number;
+}
+
+/**
+ * Sends one chunk of the song (16 kHz mono WAV, base64) to a multimodal model
+ * together with the next unsynced lyric lines and asks when each line is sung.
+ */
+export const alignLyricsChunk = createServerFn({ method: "POST" })
+  .inputValidator(Input)
+  .handler(async ({ data }): Promise<{ results: AlignedLine[] }> => {
+    const apiKey = process.env["LOVABLE_API_KEY"];
+    if (!apiKey) throw new Error("Missing LOVABLE_API_KEY");
+
+    const numbered = data.lines.map((t, i) => `${i}: ${t}`).join("\n");
+
+    const prompt = [
+      `You are a forced-aligner for karaoke. You are given a ${data.chunkDurationSec.toFixed(1)} second audio excerpt of a song`,
+      data.songName ? `("${data.songName}"${data.artist ? ` by ${data.artist}` : ""})` : "",
+      `and a list of lyric lines, in order, that have NOT been timed yet.`,
+      ``,
+      `Listen to the audio. For every listed line that is actually SUNG in this excerpt,`,
+      `report the time in seconds (relative to the START of this excerpt, 2 decimals)`,
+      `at which the FIRST WORD of that line begins.`,
+      ``,
+      `Rules:`,
+      `- Lines are sung in the given order; times must strictly increase.`,
+      `- Only report lines you actually hear in this excerpt. Skip anything sung later.`,
+      `- Never invent evenly spaced times. If you are unsure, omit the line.`,
+      `- Ignore instrumental sections, intros and outros.`,
+      ``,
+      `Lyric lines:`,
+      numbered,
+      ``,
+      `Respond with ONLY a JSON object: {"lines":[{"index":0,"time":12.34}]}`,
+    ].join("\n");
+
+    const res = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Lovable-API-Key": apiKey,
+        "X-Lovable-AIG-SDK": "fetch",
+      },
+      body: JSON.stringify({
+        model: "google/gemini-3.1-pro-preview",
+        messages: [
+          {
+            role: "user",
+            content: [
+              { type: "text", text: prompt },
+              {
+                type: "input_audio",
+                input_audio: { data: data.audioBase64, format: "wav" },
+              },
+            ],
+          },
+        ],
+        response_format: { type: "json_object" },
+      }),
+    });
+
+    if (!res.ok) {
+      const body = await res.text().catch(() => "");
+      throw new Error(`Alignment failed (${res.status}): ${body.slice(0, 300)}`);
+    }
+
+    const json = (await res.json()) as {
+      choices?: Array<{ message?: { content?: string } }>;
+    };
+    const content = json.choices?.[0]?.message?.content ?? "";
+    const match = content.match(/\{[\s\S]*\}/);
+    if (!match) return { results: [] };
+
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(match[0]);
+    } catch {
+      return { results: [] };
+    }
+
+    const raw = (parsed as { lines?: Array<{ index?: number; time?: number }> }).lines ?? [];
+    const results: AlignedLine[] = [];
+    let last = -Infinity;
+    for (const item of raw) {
+      const index = Number(item?.index);
+      const rel = Number(item?.time);
+      if (!Number.isFinite(index) || !Number.isFinite(rel)) continue;
+      if (index < 0 || index >= data.lines.length) continue;
+      if (rel < -0.5 || rel > data.chunkDurationSec + 0.5) continue;
+      const abs = +(data.chunkStartSec + Math.max(0, rel)).toFixed(2);
+      if (abs <= last) continue;
+      last = abs;
+      results.push({ index, time: abs });
+    }
+    results.sort((a, b) => a.index - b.index);
+    return { results };
+  });
