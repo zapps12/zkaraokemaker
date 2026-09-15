@@ -51,5 +51,7 @@ export const defaultProject = (): KaraokeProject => ({
     activeColor: "#ff4fa3",
     inactiveColor: "#ffffff",
     fontSize: 48,
+    showLine: true,
+    lineColor: "#ffd84d",
   },
 });
