@@ -303,17 +303,19 @@ export function LyricsSync({ project, setProject }: Props) {
     try {
       const { data: mono, duration } = await decodeToMono(syncSource.url);
 
-      const CHUNK = 60; // seconds per request
-      const OVERLAP = 3;
+      const CHUNK = 40;
+      const OVERLAP = 8;
+      const STEP = CHUNK - OVERLAP;
       const times: Array<number | null> = project.lines.map(() => null);
+      const confidences = project.lines.map(() => 0);
       let cursor = 0; // first line not yet timed
-      let lastTime = 0;
 
-      for (let start = 0; start < duration && cursor < project.lines.length; start += CHUNK) {
-        const len = Math.min(CHUNK + OVERLAP, duration - start);
+      for (let start = 0; start < duration && cursor < project.lines.length; start += STEP) {
+        const len = Math.min(CHUNK, duration - start);
         if (len < 2) break;
         setSyncStatus(`Listening ${Math.round((start / duration) * 100)}%`);
-        const batch = project.lines.slice(cursor, cursor + 25).map((l) => l.text);
+        const batchStart = Math.max(0, cursor - 2);
+        const batch = project.lines.slice(batchStart, cursor + 18).map((l) => l.text);
         const wav = encodeWavBase64(sliceChunk(mono, start, len));
         const { results } = await alignLyricsChunk({
           data: {
@@ -326,18 +328,36 @@ export function LyricsSync({ project, setProject }: Props) {
           },
         });
         for (const r of results) {
-          const globalIdx = cursor + r.index;
+          const globalIdx = batchStart + r.index;
           if (globalIdx >= project.lines.length) continue;
-          if (r.time <= lastTime) continue;
-          times[globalIdx] = r.time;
-          lastTime = r.time;
+          if (r.confidence < 0.55) continue;
+          const previousTime = times[globalIdx];
+          const isBoundaryMatch = r.time <= start + 0.15;
+          if (
+            previousTime === null
+            || r.confidence > confidences[globalIdx]
+            || (isBoundaryMatch && previousTime > r.time)
+          ) {
+            times[globalIdx] = r.time;
+            confidences[globalIdx] = r.confidence;
+          }
         }
-        // advance past every line we timed in this chunk
-        let advanced = cursor;
-        for (let i = cursor; i < project.lines.length; i++) {
-          if (times[i] !== null) advanced = i + 1;
+        // Only advance through a contiguous run. A later match must never skip
+        // an earlier lyric that may be heard in the next overlapping excerpt.
+        while (cursor < times.length && times[cursor] !== null) cursor++;
+      }
+
+      // Discard contradictory matches instead of forcing them into the wrong order.
+      let previousAccepted = -1;
+      for (let i = 0; i < times.length; i++) {
+        const candidate = times[i];
+        if (candidate === null) continue;
+        if (candidate <= previousAccepted + 0.08) {
+          times[i] = null;
+          confidences[i] = 0;
+          continue;
         }
-        cursor = advanced;
+        previousAccepted = candidate;
       }
 
       const timedCount = times.filter((t) => t !== null).length;
@@ -347,8 +367,13 @@ export function LyricsSync({ project, setProject }: Props) {
         return;
       }
 
-      // Fill gaps by interpolating between known anchors
+      // Fill only genuinely unmatched lines, weighted by how much is sung.
       const filled = times.slice();
+      const weights = project.lines.map((line) => {
+        const words = line.text.trim().split(/\s+/).filter(Boolean).length;
+        const syllables = (line.text.toLowerCase().match(/[aeiouy]+/g) || []).length;
+        return Math.max(1, words, syllables * 0.75);
+      });
       for (let i = 0; i < filled.length; i++) {
         if (filled[i] !== null) continue;
         let prev = i - 1;
@@ -357,9 +382,16 @@ export function LyricsSync({ project, setProject }: Props) {
         while (next < filled.length && times[next] === null) next++;
         const prevT = prev >= 0 ? (filled[prev] as number) : 0;
         const nextT = next < filled.length ? (times[next] as number) : duration;
-        const span = next < filled.length ? next : filled.length;
-        const steps = span - prev;
-        filled[i] = +(prevT + ((nextT - prevT) * (i - prev)) / Math.max(1, steps)).toFixed(2);
+        const gapEnd = next < filled.length ? next : filled.length;
+        const totalWeight = weights
+          .slice(prev + 1, gapEnd + (next < filled.length ? 1 : 0))
+          .reduce((sum, weight) => sum + weight, 0);
+        const elapsedWeight = weights
+          .slice(prev + 1, i + 1)
+          .reduce((sum, weight) => sum + weight, 0);
+        filled[i] = +(
+          prevT + ((nextT - prevT) * elapsedWeight) / Math.max(1, totalWeight)
+        ).toFixed(2);
       }
 
       setProject({
@@ -370,8 +402,8 @@ export function LyricsSync({ project, setProject }: Props) {
       toast.success(`AI synced ${timedCount}/${project.lines.length} lines — tap a line to adjust`);
     } catch (e) {
       console.error(e);
-      toast.error("AI sync failed — using estimated timings instead");
-      await heuristicSync();
+      const message = e instanceof Error ? e.message : "AI sync failed";
+      toast.error(message.replace(/^Alignment failed \(\d+\):\s*/, "AI sync failed: ").slice(0, 220));
     } finally {
       setSyncing(false);
       setSyncStatus("");

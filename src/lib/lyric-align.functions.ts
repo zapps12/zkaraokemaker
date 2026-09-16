@@ -13,6 +13,7 @@ const Input = z.object({
 export interface AlignedLine {
   index: number;
   time: number;
+  confidence: number;
 }
 
 /**
@@ -39,13 +40,16 @@ export const alignLyricsChunk = createServerFn({ method: "POST" })
       `Rules:`,
       `- Lines are sung in the given order; times must strictly increase.`,
       `- Only report lines you actually hear in this excerpt. Skip anything sung later.`,
+      `- Match the exact words, not merely a similar melody or repeated chorus.`,
+      `- A line already underway at the excerpt start should have time 0.00.`,
+      `- confidence is 0 to 1. Use less than 0.7 when the words are obscured or uncertain.`,
       `- Never invent evenly spaced times. If you are unsure, omit the line.`,
       `- Ignore instrumental sections, intros and outros.`,
       ``,
       `Lyric lines:`,
       numbered,
       ``,
-      `Respond with ONLY a JSON object: {"lines":[{"index":0,"time":12.34}]}`,
+      `Respond with ONLY a JSON object: {"lines":[{"index":0,"time":12.34,"confidence":0.95}]}`,
     ].join("\n");
 
     const res = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
@@ -92,19 +96,30 @@ export const alignLyricsChunk = createServerFn({ method: "POST" })
       return { results: [] };
     }
 
-    const raw = (parsed as { lines?: Array<{ index?: number; time?: number }> }).lines ?? [];
+    const raw = (parsed as {
+      lines?: Array<{ index?: number; time?: number; confidence?: number }>;
+    }).lines ?? [];
     const results: AlignedLine[] = [];
     let last = -Infinity;
-    for (const item of raw) {
+    let lastIndex = -1;
+    const ordered = raw.slice().sort((a, b) => Number(a.index) - Number(b.index));
+    for (const item of ordered) {
       const index = Number(item?.index);
       const rel = Number(item?.time);
+      const confidence = Number(item?.confidence ?? 0.5);
       if (!Number.isFinite(index) || !Number.isFinite(rel)) continue;
       if (index < 0 || index >= data.lines.length) continue;
       if (rel < -0.5 || rel > data.chunkDurationSec + 0.5) continue;
+      if (index <= lastIndex) continue;
       const abs = +(data.chunkStartSec + Math.max(0, rel)).toFixed(2);
       if (abs <= last) continue;
       last = abs;
-      results.push({ index, time: abs });
+      lastIndex = index;
+      results.push({
+        index,
+        time: abs,
+        confidence: Math.min(1, Math.max(0, Number.isFinite(confidence) ? confidence : 0.5)),
+      });
     }
     results.sort((a, b) => a.index - b.index);
     return { results };
