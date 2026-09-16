@@ -39,6 +39,8 @@ export const alignLyricsChunk = createServerFn({ method: "POST" })
       ``,
       `Rules:`,
       `- Lines are sung in the given order; times must strictly increase.`,
+      `- Treat every numbered line as a separate occurrence, even when chorus text repeats.`,
+      `- Use the surrounding numbered lines to identify the correct occurrence in the song.`,
       `- Only report lines you actually hear in this excerpt. Skip anything sung later.`,
       `- Match the exact words, not merely a similar melody or repeated chorus.`,
       `- A line already underway at the excerpt start should have time 0.00.`,

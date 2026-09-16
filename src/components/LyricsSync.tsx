@@ -342,9 +342,17 @@ export function LyricsSync({ project, setProject }: Props) {
             confidences[globalIdx] = r.confidence;
           }
         }
-        // Only advance through a contiguous run. A later match must never skip
-        // an earlier lyric that may be heard in the next overlapping excerpt.
+        // Advance through confirmed lines first. If one line remains uncertain
+        // while several later lines are confirmed, retain a generous lookback
+        // without letting that one gap block the rest of the song indefinitely.
         while (cursor < times.length && times[cursor] !== null) cursor++;
+        const matchedInBatch = results
+          .filter((result) => result.confidence >= 0.55)
+          .map((result) => batchStart + result.index)
+          .filter((index) => index < project.lines.length);
+        if (matchedInBatch.length >= 3) {
+          cursor = Math.max(cursor, Math.max(...matchedInBatch) - 4);
+        }
       }
 
       // Discard contradictory matches instead of forcing them into the wrong order.
