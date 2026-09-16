@@ -99,8 +99,11 @@ export function KaraokePreview({ project }: Props) {
       .slice(activeIdx + 1)
       .find((line) => line.time !== null);
     const mediaDuration = mainRef.current?.duration;
+    const fallbackEnd = typeof mediaDuration === "number" && Number.isFinite(mediaDuration)
+      ? mediaDuration
+      : activeLine.time + 5;
     const end = nextTimedLine?.time
-      ?? (Number.isFinite(mediaDuration) ? mediaDuration : activeLine.time + 5);
+      ?? fallbackEnd;
     const span = Math.max(0.1, end - activeLine.time);
     return Math.min(1, Math.max(0, (currentTime - activeLine.time) / span));
   })();
