@@ -304,18 +304,21 @@ export function LyricsSync({ project, setProject }: Props) {
       const { data: mono, duration } = await decodeToMono(syncSource.url);
 
       const CHUNK = 40;
-      const OVERLAP = 8;
+      const OVERLAP = 6;
       const STEP = CHUNK - OVERLAP;
       const times: Array<number | null> = project.lines.map(() => null);
       const confidences = project.lines.map(() => 0);
       let cursor = 0; // first line not yet timed
+      let start = 0;
+      let guard = 0;
 
-      for (let start = 0; start < duration && cursor < project.lines.length; start += STEP) {
+      while (start < duration && cursor < project.lines.length && guard < 200) {
+        guard++;
         const len = Math.min(CHUNK, duration - start);
         if (len < 2) break;
         setSyncStatus(`Listening ${Math.round((start / duration) * 100)}%`);
-        const batchStart = Math.max(0, cursor - 2);
-        const batch = project.lines.slice(batchStart, cursor + 18).map((l) => l.text);
+        const batchStart = cursor;
+        const batch = project.lines.slice(batchStart, cursor + 14).map((l) => l.text);
         const wav = encodeWavBase64(sliceChunk(mono, start, len));
         const { results } = await alignLyricsChunk({
           data: {
@@ -327,32 +330,23 @@ export function LyricsSync({ project, setProject }: Props) {
             artist: project.artist || undefined,
           },
         });
+        let lastAcceptedTime = start;
         for (const r of results) {
           const globalIdx = batchStart + r.index;
           if (globalIdx >= project.lines.length) continue;
-          if (r.confidence < 0.55) continue;
-          const previousTime = times[globalIdx];
-          const isBoundaryMatch = r.time <= start + 0.15;
-          if (
-            previousTime === null
-            || r.confidence > confidences[globalIdx]
-            || (isBoundaryMatch && previousTime > r.time)
-          ) {
-            times[globalIdx] = r.time;
-            confidences[globalIdx] = r.confidence;
-          }
+          if (r.confidence < 0.5) continue;
+          if (times[globalIdx] !== null && r.confidence <= confidences[globalIdx]) continue;
+          times[globalIdx] = r.time;
+          confidences[globalIdx] = r.confidence;
+          if (r.time > lastAcceptedTime) lastAcceptedTime = r.time;
         }
-        // Advance through confirmed lines first. If one line remains uncertain
-        // while several later lines are confirmed, retain a generous lookback
-        // without letting that one gap block the rest of the song indefinitely.
+        // Advance only through lines confirmed in order, so a missed line never
+        // shifts every later line onto the wrong lyric.
         while (cursor < times.length && times[cursor] !== null) cursor++;
-        const matchedInBatch = results
-          .filter((result) => result.confidence >= 0.55)
-          .map((result) => batchStart + result.index)
-          .filter((index) => index < project.lines.length);
-        if (matchedInBatch.length >= 3) {
-          cursor = Math.max(cursor, Math.max(...matchedInBatch) - 4);
-        }
+        // Re-anchor the next excerpt just after the last line we actually heard,
+        // which stops a fixed stride from drifting away from the vocal.
+        const anchored = lastAcceptedTime - 1.5;
+        start = Math.max(start + 5, Math.min(start + STEP, Math.max(anchored, start + 5)));
       }
 
       // Discard contradictory matches instead of forcing them into the wrong order.
