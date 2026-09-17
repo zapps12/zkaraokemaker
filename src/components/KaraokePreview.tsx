@@ -83,6 +83,20 @@ export function KaraokePreview({ project }: Props) {
     };
   }, [primarySource?.url, primaryStemKey]);
 
+  // Smooth clock: `timeupdate` only fires ~4x/second, which is too coarse for a
+  // highlight that should glide across the words.
+  useEffect(() => {
+    if (!playing) return;
+    let frame = 0;
+    const tick = () => {
+      const main = mainRef.current;
+      if (main) setCurrentTime(main.currentTime);
+      frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
+  }, [playing]);
+
   useEffect(() => {
     const backgroundVideo = bgVideoRef.current;
     const main = mainRef.current;
