@@ -178,19 +178,14 @@ export function KaraokePreview({ project }: Props) {
               const line = project.lines[i];
               if (!line) return <div key={offset} style={{ height: project.style.fontSize }} />;
               const isActive = offset === 0;
+              const size = isActive ? project.style.fontSize : project.style.fontSize * 0.7;
               return (
-                 <div key={offset} className="relative">
+                <div key={offset} className="relative inline-block">
                   <div
                     className="karaoke-line font-bold leading-tight"
                     style={{
-                      fontSize: isActive ? project.style.fontSize : project.style.fontSize * 0.7,
-                       color: project.style.inactiveColor,
-                       backgroundImage: isActive
-                         ? `linear-gradient(90deg, ${project.style.activeColor} 0%, ${project.style.activeColor} ${activeProgress * 100}%, ${project.style.inactiveColor} ${activeProgress * 100}%, ${project.style.inactiveColor} 100%)`
-                         : undefined,
-                       backgroundClip: isActive ? "text" : undefined,
-                       WebkitBackgroundClip: isActive ? "text" : undefined,
-                       WebkitTextFillColor: isActive ? "transparent" : undefined,
+                      fontSize: size,
+                      color: project.style.inactiveColor,
                       opacity: isActive ? 1 : 0.55,
                       transform: isActive ? "scale(1.02)" : "scale(1)",
                       textShadow: "0 2px 20px rgba(0,0,0,0.7)",
@@ -198,6 +193,22 @@ export function KaraokePreview({ project }: Props) {
                   >
                     {line.text}
                   </div>
+                  {isActive && (
+                    <div
+                      aria-hidden
+                      className="pointer-events-none absolute inset-0 font-bold leading-tight"
+                      style={{
+                        fontSize: size,
+                        color: project.style.activeColor,
+                        transform: "scale(1.02)",
+                        clipPath: `inset(0 ${(1 - activeProgress) * 100}% 0 0)`,
+                        WebkitClipPath: `inset(0 ${(1 - activeProgress) * 100}% 0 0)`,
+                        textShadow: "0 2px 20px rgba(0,0,0,0.7)",
+                      }}
+                    >
+                      {line.text}
+                    </div>
+                  )}
                 </div>
               );
             })}
