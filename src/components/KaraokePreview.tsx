@@ -36,7 +36,14 @@ export function KaraokePreview({ project }: Props) {
           r.current.play().catch(() => undefined);
         }
       });
-      bgVideoRef.current?.play().catch(() => undefined);
+      const backgroundVideo = bgVideoRef.current;
+      if (backgroundVideo) {
+        const bgDuration = backgroundVideo.duration;
+        if (Number.isFinite(bgDuration) && bgDuration > 0) {
+          backgroundVideo.currentTime = main.currentTime % bgDuration;
+        }
+        backgroundVideo.play().catch(() => undefined);
+      }
     };
     const onPause = () => {
       setPlaying(false);
@@ -52,18 +59,44 @@ export function KaraokePreview({ project }: Props) {
       stemRefs.forEach(([key, r]) => {
         if (key !== primaryStemKey && r.current) r.current.currentTime = main.currentTime;
       });
+      const backgroundVideo = bgVideoRef.current;
+      const bgDuration = backgroundVideo?.duration;
+      if (backgroundVideo && Number.isFinite(bgDuration) && bgDuration && bgDuration > 0) {
+        backgroundVideo.currentTime = main.currentTime % bgDuration;
+      }
+    };
+    const onEnded = () => {
+      setPlaying(false);
+      bgVideoRef.current?.pause();
     };
     main.addEventListener("timeupdate", onTime);
     main.addEventListener("play", onPlay);
     main.addEventListener("pause", onPause);
     main.addEventListener("seeked", onSeek);
+    main.addEventListener("ended", onEnded);
     return () => {
       main.removeEventListener("timeupdate", onTime);
       main.removeEventListener("play", onPlay);
       main.removeEventListener("pause", onPause);
       main.removeEventListener("seeked", onSeek);
+      main.removeEventListener("ended", onEnded);
     };
   }, [primarySource?.url, primaryStemKey]);
+
+  useEffect(() => {
+    const backgroundVideo = bgVideoRef.current;
+    const main = mainRef.current;
+    if (!backgroundVideo || !main || !playing) return;
+    const startSyncedVideo = () => {
+      if (backgroundVideo.duration > 0) {
+        backgroundVideo.currentTime = main.currentTime % backgroundVideo.duration;
+      }
+      backgroundVideo.play().catch(() => undefined);
+    };
+    if (backgroundVideo.readyState >= 1) startSyncedVideo();
+    else backgroundVideo.addEventListener("loadedmetadata", startSyncedVideo, { once: true });
+    return () => backgroundVideo.removeEventListener("loadedmetadata", startSyncedVideo);
+  }, [project.background.url, playing]);
 
   // Apply stem volume/enabled
   useEffect(() => {
@@ -124,6 +157,7 @@ export function KaraokePreview({ project }: Props) {
             className="h-full w-full object-cover"
             muted
             loop
+            preload="metadata"
             playsInline
           />
         )}

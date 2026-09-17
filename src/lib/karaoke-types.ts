@@ -26,6 +26,7 @@ export interface KaraokeProject {
     type: "color" | "image" | "video";
     url: string | null;
     path?: string | null;
+    name?: string | null;
     color: string;
   };
   style: {
@@ -43,7 +44,7 @@ export const defaultProject = (): KaraokeProject => ({
   audioUrl: null,
   audioPath: null,
   stems: { vocals: null, backing: null, instruments: null },
-  background: { type: "color", url: null, path: null, color: "#1a0b2e" },
+  background: { type: "color", url: null, path: null, name: null, color: "#1a0b2e" },
   style: {
     fontFamily: "'Inter', sans-serif",
     activeColor: "#ff4fa3",
