@@ -81,6 +81,19 @@ export const alignLyricsChunk = createServerFn({ method: "POST" })
 
     if (!res.ok) {
       const body = await res.text().catch(() => "");
+      if (res.status === 402) {
+        throw new Error(
+          "AI auto-sync is out of credits. Add AI credits to your Lovable workspace to keep using it.",
+        );
+      }
+      if (res.status === 429) {
+        throw new Error("AI auto-sync is rate limited right now. Wait a moment and try again.");
+      }
+      if (res.status === 403) {
+        throw new Error(
+          "AI auto-sync is blocked by a workspace limit. Raise the AI usage limit in workspace settings.",
+        );
+      }
       throw new Error(`Alignment failed (${res.status}): ${body.slice(0, 300)}`);
     }
 
