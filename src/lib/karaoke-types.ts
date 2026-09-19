@@ -40,6 +40,7 @@ export interface KaraokeProject {
     activeColor: string;
     inactiveColor: string;
     fontSize: number;
+    highlightMode?: "line" | "word";
   };
 }
 
