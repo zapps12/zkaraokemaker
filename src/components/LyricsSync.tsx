@@ -537,10 +537,75 @@ export function LyricsSync({ project, setProject }: Props) {
         </span>
       </div>
 
+      <div className="flex items-center gap-3 rounded-lg border border-border bg-card/40 px-3 py-2">
+        <Switch
+          id="highlight-mode"
+          checked={wordMode}
+          onCheckedChange={(checked) => setHighlightMode(checked ? "word" : "line")}
+        />
+        <Label htmlFor="highlight-mode" className="text-sm">
+          Highlight mode: {wordMode ? "word by word" : "whole line"}
+        </Label>
+        <span className="ml-auto text-xs text-muted-foreground">
+          {wordMode ? "Tap Space on every word" : "Tap Space on every line"}
+        </span>
+      </div>
+
       <div className="max-h-[420px] overflow-auto rounded-xl border border-border bg-card/40 p-3">
         {project.lines.map((line, i) => {
-          const isNext = i === nextIdx;
           const isDone = line.time !== null;
+          if (wordMode) {
+            const words = ensureWords(line);
+            return (
+              <div key={i} className="flex items-start gap-3 rounded-lg px-3 py-2">
+                <span className="w-12 shrink-0 pt-1 font-mono text-xs text-muted-foreground tabular-nums">
+                  {isDone ? `${line.time!.toFixed(2)}s` : "—"}
+                </span>
+                <div className="flex flex-wrap gap-1">
+                  {words.map((w, wi) => {
+                    const isNextWord =
+                      nextWordSlot >= 0 &&
+                      wordSlots[nextWordSlot].li === i &&
+                      wordSlots[nextWordSlot].wi === wi;
+                    return (
+                      <button
+                        key={wi}
+                        onClick={() => {
+                          if (w.time !== null && audioRef.current) {
+                            audioRef.current.currentTime = w.time;
+                            return;
+                          }
+                          const lines = project.lines.map((l, li) =>
+                            li === i
+                              ? {
+                                  ...l,
+                                  words: ensureWords(l).map((ww, j) =>
+                                    j === wi ? { ...ww, time } : ww,
+                                  ),
+                                  time: wi === 0 ? time : (l.time ?? time),
+                                }
+                              : l,
+                          );
+                          setProject({ ...project, lines });
+                        }}
+                        className={`rounded px-1.5 py-0.5 text-sm transition ${
+                          isNextWord
+                            ? "bg-primary/25 ring-1 ring-primary"
+                            : w.time !== null
+                              ? "bg-muted/60 text-foreground"
+                              : "text-muted-foreground hover:bg-muted/40"
+                        }`}
+                        title={w.time !== null ? `${w.time.toFixed(2)}s` : "Not timed"}
+                      >
+                        {w.text}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          }
+          const isNext = i === nextIdx;
           return (
             <button
               key={i}
