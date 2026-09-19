@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { KaraokeProject } from "@/lib/karaoke-types";
 import { getPrimaryAudioSource, type StemKey } from "@/lib/audio-source";
+import { lineProgress } from "@/lib/word-timing";
 
 interface Props {
   project: KaraokeProject;
@@ -149,10 +150,13 @@ export function KaraokePreview({ project }: Props) {
     const fallbackEnd = typeof mediaDuration === "number" && Number.isFinite(mediaDuration)
       ? mediaDuration
       : activeLine.time + 5;
-    const end = nextTimedLine?.time
-      ?? fallbackEnd;
-    const span = Math.max(0.1, end - activeLine.time);
-    return Math.min(1, Math.max(0, (currentTime - activeLine.time) / span));
+    const end = nextTimedLine?.time ?? fallbackEnd;
+    return lineProgress(
+      activeLine,
+      currentTime,
+      end,
+      project.style.highlightMode === "word",
+    );
   })();
 
   const bg = project.background;

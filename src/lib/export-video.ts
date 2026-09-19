@@ -1,5 +1,6 @@
 import type { KaraokeProject } from "./karaoke-types";
 import { getPrimaryAudioSource, type StemKey } from "./audio-source";
+import { lineProgress } from "./word-timing";
 
 export interface ExportOptions {
   width?: number;
@@ -247,9 +248,8 @@ export async function exportKaraokeVideo(project: KaraokeProject, opts: ExportOp
       const nextTimedLine = project.lines
         .slice(activeIdx + 1)
         .find((line) => line.time !== null);
-      const start = curr.time ?? t;
       const end = nextTimedLine?.time ?? duration;
-      const progress = Math.min(1, Math.max(0, (t - start) / Math.max(0.1, end - start)));
+      const progress = lineProgress(curr, t, end, style.highlightMode === "word");
       drawLine(curr.text, HEIGHT / 2, baseSize, style.activeColor, 1, progress);
     }
     else if (project.lines.length === 0) drawLine("", HEIGHT / 2, baseSize, style.activeColor, 1);
