@@ -1,6 +1,12 @@
+export interface WordTiming {
+  text: string;
+  time: number | null; // seconds
+}
+
 export interface SyncedLine {
   text: string;
   time: number | null; // seconds
+  words?: WordTiming[];
 }
 
 export interface StemFile {
@@ -34,6 +40,7 @@ export interface KaraokeProject {
     activeColor: string;
     inactiveColor: string;
     fontSize: number;
+    highlightMode?: "line" | "word";
   };
 }
 
@@ -50,5 +57,6 @@ export const defaultProject = (): KaraokeProject => ({
     activeColor: "#ff4fa3",
     inactiveColor: "#ffffff",
     fontSize: 48,
+    highlightMode: "line",
   },
 });
