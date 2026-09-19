@@ -504,7 +504,13 @@ export function LyricsSync({ project, setProject }: Props) {
           {playing ? "Pause" : "Play"}
         </Button>
         <Button onClick={markCurrent} className="bg-gradient-brand text-white" size="sm">
-          <Check className="size-4" /> Mark line ({nextIdx + 1}/{project.lines.length}) — Space
+          <Check className="size-4" />{" "}
+          {wordMode
+            ? `Mark word (${Math.min(
+                nextWordSlot < 0 ? wordSlots.length : nextWordSlot + 1,
+                wordSlots.length,
+              )}/${wordSlots.length}) — Space`
+            : `Mark line (${nextIdx + 1}/${project.lines.length}) — Space`}
         </Button>
         <Button
           onClick={() => audioRef.current && (audioRef.current.currentTime = Math.max(0, time - 3))}
