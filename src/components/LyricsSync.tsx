@@ -6,6 +6,9 @@ import { toast } from "sonner";
 import { getPrimaryAudioSource, getSyncAudioSource, type StemKey } from "@/lib/audio-source";
 import { decodeToMono, encodeWavBase64, sliceChunk } from "@/lib/audio-wav";
 import { alignLyricsChunk } from "@/lib/lyric-align.functions";
+import { ensureWords, withWords } from "@/lib/word-timing";
+import { Switch } from "@/components/ui/switch";
+import { Label } from "@/components/ui/label";
 
 interface Props {
   project: KaraokeProject;
@@ -88,17 +91,51 @@ export function LyricsSync({ project, setProject }: Props) {
     else a.pause();
   };
 
+  const wordMode = project.style.highlightMode === "word";
+
+  // Flat list of every word position, used when marking word by word.
+  const wordSlots = wordMode
+    ? project.lines.flatMap((line, li) =>
+        ensureWords(line).map((w, wi) => ({ li, wi, text: w.text, time: w.time })),
+      )
+    : [];
+  const nextWordSlot = wordSlots.findIndex((s) => s.time === null);
+
+  const setHighlightMode = (mode: "line" | "word") => {
+    setProject({
+      ...project,
+      style: { ...project.style, highlightMode: mode },
+      lines: mode === "word" ? withWords(project.lines) : project.lines,
+    });
+  };
+
   const markCurrent = useCallback(() => {
+    if (wordMode) {
+      const slot = nextWordSlot;
+      if (slot < 0) return;
+      const { li, wi } = wordSlots[slot];
+      const lines = project.lines.map((l, i) => {
+        if (i !== li) return l;
+        const words = ensureWords(l).map((w, j) => (j === wi ? { ...w, time } : w));
+        return { ...l, words, time: wi === 0 ? time : (l.time ?? time) };
+      });
+      setProject({ ...project, lines });
+      return;
+    }
     if (nextIdx >= project.lines.length) return;
     const lines = project.lines.map((l, i) => (i === nextIdx ? { ...l, time } : l));
     setProject({ ...project, lines });
     setNextIdx(nextIdx + 1);
-  }, [nextIdx, project, setProject, time]);
+  }, [nextIdx, nextWordSlot, project, setProject, time, wordMode, wordSlots]);
 
   const resetSync = () => {
     setProject({
       ...project,
-      lines: project.lines.map((l) => ({ ...l, time: null })),
+      lines: project.lines.map((l) => ({
+        ...l,
+        time: null,
+        words: l.words ? l.words.map((w) => ({ ...w, time: null })) : undefined,
+      })),
     });
     setNextIdx(0);
   };
