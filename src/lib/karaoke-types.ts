@@ -1,6 +1,12 @@
+export interface WordTiming {
+  text: string;
+  time: number | null; // seconds
+}
+
 export interface SyncedLine {
   text: string;
   time: number | null; // seconds
+  words?: WordTiming[];
 }
 
 export interface StemFile {
