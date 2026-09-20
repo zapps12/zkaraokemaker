@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { KaraokeProject } from "@/lib/karaoke-types";
 import { getPrimaryAudioSource, type StemKey } from "@/lib/audio-source";
 import { lineProgress } from "@/lib/word-timing";
+import logo from "@/assets/zkaraoke-logo-new.png.asset.json";
 
 interface Props {
   project: KaraokeProject;
@@ -159,6 +160,13 @@ export function KaraokePreview({ project }: Props) {
     );
   })();
 
+  const activeBreak = project.instrumentalBreaks?.find(
+    (item) => currentTime >= item.start && (item.end === null || currentTime < item.end),
+  );
+  const breakProgress = activeBreak
+    ? Math.min(1, Math.max(0, (currentTime - activeBreak.start) / Math.max(0.1, (activeBreak.end ?? currentTime + 1) - activeBreak.start)))
+    : 0;
+
   const bg = project.background;
 
   return (
@@ -184,7 +192,22 @@ export function KaraokePreview({ project }: Props) {
 
       {/* Lyrics */}
       <div className="absolute inset-0 flex flex-col items-center justify-center px-8 text-center">
-        {project.lines.length === 0 ? (
+        {activeBreak ? (
+          <div className="relative inline-block font-bold leading-tight" style={{ fontFamily: project.style.fontFamily, fontSize: project.style.fontSize }}>
+            <div style={{ color: project.style.inactiveColor, textShadow: "0 2px 20px rgba(0,0,0,0.7)" }}>Instrumental</div>
+            <div
+              aria-hidden
+              className="pointer-events-none absolute inset-0"
+              style={{
+                color: project.style.activeColor,
+                clipPath: `inset(0 ${(1 - breakProgress) * 100}% 0 0)`,
+                WebkitClipPath: `inset(0 ${(1 - breakProgress) * 100}% 0 0)`,
+              }}
+            >
+              Instrumental
+            </div>
+          </div>
+        ) : project.lines.length === 0 ? (
           <p className="text-white/60 text-sm">Add lyrics to see them here</p>
         ) : (
           <div
@@ -232,6 +255,12 @@ export function KaraokePreview({ project }: Props) {
             })}
           </div>
         )}
+
+        <img
+          src={logo.url}
+          alt="ZKARAOKE Maker"
+          className="pointer-events-none absolute right-3 top-3 w-[22%] max-w-44 object-contain"
+        />
 
         {(project.songName || project.artist) && (
           <div className="absolute bottom-4 left-4 text-left text-white/80">

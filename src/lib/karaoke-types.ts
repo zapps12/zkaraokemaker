@@ -9,6 +9,12 @@ export interface SyncedLine {
   words?: WordTiming[];
 }
 
+export interface InstrumentalBreak {
+  id: string;
+  start: number;
+  end: number | null;
+}
+
 export interface StemFile {
   name: string;
   url: string;
@@ -21,6 +27,7 @@ export interface KaraokeProject {
   songName: string;
   artist: string;
   lines: SyncedLine[];
+  instrumentalBreaks?: InstrumentalBreak[];
   audioUrl: string | null;
   audioPath?: string | null;
   stems: {
@@ -48,6 +55,7 @@ export const defaultProject = (): KaraokeProject => ({
   songName: "",
   artist: "",
   lines: [],
+  instrumentalBreaks: [],
   audioUrl: null,
   audioPath: null,
   stems: { vocals: null, backing: null, instruments: null },
