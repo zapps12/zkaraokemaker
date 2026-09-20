@@ -49,6 +49,8 @@ export const Route = createFileRoute("/")({
         content:
           "Create custom karaoke videos with synced lyrics, custom backgrounds, and stem mixing.",
       },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
     ],
   }),
   component: Home,

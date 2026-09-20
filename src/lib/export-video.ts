@@ -1,6 +1,7 @@
 import type { KaraokeProject } from "./karaoke-types";
 import { getPrimaryAudioSource, type StemKey } from "./audio-source";
 import { lineProgress } from "./word-timing";
+import logoAsset from "@/assets/zkaraoke-logo-new.png.asset.json";
 
 export interface ExportOptions {
   width?: number;
@@ -95,6 +96,7 @@ export async function exportKaraokeVideo(project: KaraokeProject, opts: ExportOp
   canvas.width = WIDTH;
   canvas.height = HEIGHT;
   const ctx = canvas.getContext("2d")!;
+  const logoImage = await loadImage(logoAsset.url);
 
   // Load background asset
   let bgImage: HTMLImageElement | null = null;
@@ -231,11 +233,20 @@ export async function exportKaraokeVideo(project: KaraokeProject, opts: ExportOp
       ctx.shadowOffsetY = 0;
     };
 
+    const activeBreak = project.instrumentalBreaks?.find(
+      (item) => t >= item.start && (item.end === null || t < item.end),
+    );
     const prev = project.lines[activeIdx - 1];
     const curr = project.lines[activeIdx];
     const next = project.lines[activeIdx + 1];
 
-    if (prev) {
+    if (activeBreak) {
+      const progress = Math.min(
+        1,
+        Math.max(0, (t - activeBreak.start) / Math.max(0.1, (activeBreak.end ?? duration) - activeBreak.start)),
+      );
+      drawLine("Instrumental", HEIGHT / 2, baseSize, style.activeColor, 1, progress);
+    } else if (prev) {
       drawLine(
         prev.text,
         HEIGHT / 2 - baseSize * 1.4,
@@ -244,7 +255,7 @@ export async function exportKaraokeVideo(project: KaraokeProject, opts: ExportOp
         0.5,
       );
     }
-    if (curr) {
+    if (!activeBreak && curr) {
       const nextTimedLine = project.lines
         .slice(activeIdx + 1)
         .find((line) => line.time !== null);
@@ -252,8 +263,8 @@ export async function exportKaraokeVideo(project: KaraokeProject, opts: ExportOp
       const progress = lineProgress(curr, t, end, style.highlightMode === "word");
       drawLine(curr.text, HEIGHT / 2, baseSize, style.activeColor, 1, progress);
     }
-    else if (project.lines.length === 0) drawLine("", HEIGHT / 2, baseSize, style.activeColor, 1);
-    if (next) {
+    else if (!activeBreak && project.lines.length === 0) drawLine("", HEIGHT / 2, baseSize, style.activeColor, 1);
+    if (!activeBreak && next) {
       drawLine(
         next.text,
         HEIGHT / 2 + baseSize * 1.4,
@@ -262,6 +273,14 @@ export async function exportKaraokeVideo(project: KaraokeProject, opts: ExportOp
         0.5,
       );
     }
+
+
+    // ZKARAOKE watermark
+    const logoWidth = 230;
+    const logoHeight = logoWidth * (logoImage.naturalHeight / logoImage.naturalWidth);
+    ctx.globalAlpha = 0.92;
+    ctx.drawImage(logoImage, WIDTH - logoWidth - 24, 18, logoWidth, logoHeight);
+    ctx.globalAlpha = 1;
 
     // Song info
     if (project.songName || project.artist) {
