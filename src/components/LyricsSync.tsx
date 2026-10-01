@@ -157,7 +157,10 @@ export function LyricsSync({ project, setProject }: Props) {
     const nextLine = lineRefs.current[nextLineToScroll];
     const list = lyricsListRef.current;
     if (!nextLine || !list) return;
-    nextLine.scrollIntoView({ behavior: "smooth", block: "center" });
+    // Scroll only the lyric list itself — scrollIntoView would also move the page.
+    const target =
+      nextLine.offsetTop - list.clientHeight / 2 + nextLine.clientHeight / 2;
+    list.scrollTo({ top: Math.max(0, target), behavior: "smooth" });
   }, [nextLineToScroll]);
 
   const resetSync = () => {
