@@ -164,7 +164,14 @@ export function KaraokePreview({ project }: Props) {
     (item) => currentTime >= item.start && (item.end === null || currentTime < item.end),
   );
   const breakProgress = activeBreak
-    ? Math.min(1, Math.max(0, (currentTime - activeBreak.start) / Math.max(0.1, (activeBreak.end ?? currentTime + 1) - activeBreak.start)))
+    ? Math.min(
+        1,
+        Math.max(
+          0,
+          (currentTime - activeBreak.start) /
+            Math.max(0.1, (activeBreak.end ?? activeBreak.start + 4) - activeBreak.start),
+        ),
+      )
     : 0;
 
   const bg = project.background;

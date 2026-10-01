@@ -163,6 +163,7 @@ export function LyricsSync({ project, setProject }: Props) {
   const resetSync = () => {
     setProject({
       ...project,
+      instrumentalBreaks: [],
       lines: project.lines.map((l) => ({
         ...l,
         time: null,
