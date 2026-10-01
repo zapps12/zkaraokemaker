@@ -115,6 +115,7 @@ export function LyricsSync({ project, setProject }: Props) {
   };
 
   const markCurrent = useCallback(() => {
+    const time = audioRef.current?.currentTime ?? 0;
     const openBreakIndex = project.instrumentalBreaks?.findIndex((item) => item.end === null) ?? -1;
     const baseProject = openBreakIndex >= 0
       ? {
@@ -140,7 +141,119 @@ export function LyricsSync({ project, setProject }: Props) {
     const lines = baseProject.lines.map((l, i) => (i === nextIdx ? { ...l, time } : l));
     setProject({ ...baseProject, lines });
     setNextIdx(nextIdx + 1);
-  }, [nextIdx, nextWordSlot, project, setProject, time, wordMode, wordSlots]);
+  }, [nextIdx, nextWordSlot, project, setProject, wordMode, wordSlots]);
+
+  // ---------- Live karaoke: your voice on the mic triggers marks ----------
+  const [liveOn, setLiveOn] = useState(false);
+  const [voiceEndsBreak, setVoiceEndsBreak] = useState(true);
+  const [micLevel, setMicLevel] = useState(0);
+  const [liveSnapshot, setLiveSnapshot] = useState<{
+    lines: KaraokeProject["lines"];
+    instrumentalBreaks: KaraokeProject["instrumentalBreaks"];
+    nextIdx: number;
+  } | null>(null);
+  const [pendingKeep, setPendingKeep] = useState(false);
+  const liveRef = useRef<{ stream: MediaStream; ctx: AudioContext; raf: number } | null>(null);
+  const markRef = useRef(markCurrent);
+  markRef.current = markCurrent;
+  const liveCfg = useRef({ voiceEndsBreak, wordMode, hasOpenBreak: false });
+  liveCfg.current = {
+    voiceEndsBreak,
+    wordMode,
+    hasOpenBreak: !!project.instrumentalBreaks?.some((b) => b.end === null),
+  };
+
+  const stopLive = useCallback((askKeep: boolean) => {
+    const l = liveRef.current;
+    if (l) {
+      cancelAnimationFrame(l.raf);
+      l.stream.getTracks().forEach((t) => t.stop());
+      l.ctx.close().catch(() => undefined);
+      liveRef.current = null;
+    }
+    setLiveOn(false);
+    setMicLevel(0);
+    audioRef.current?.pause();
+    if (askKeep) setPendingKeep(true);
+  }, []);
+
+  const startLive = async () => {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+      });
+      const ctx = new AudioContext();
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 1024;
+      ctx.createMediaStreamSource(stream).connect(analyser);
+      const buf = new Float32Array(analyser.fftSize);
+      let floor = 0.01;
+      let quietSince = performance.now();
+      let lastMark = 0;
+      let voiced = false;
+      let frame = 0;
+      const tick = () => {
+        analyser.getFloatTimeDomainData(buf);
+        let sum = 0;
+        for (let i = 0; i < buf.length; i++) sum += buf[i] * buf[i];
+        const rms = Math.sqrt(sum / buf.length);
+        const now = performance.now();
+        const threshold = Math.max(floor * 3, 0.02);
+        const cfg = liveCfg.current;
+        const gap = cfg.wordMode ? 110 : 320;
+        if (rms > threshold) {
+          if (!voiced && now - quietSince > gap && now - lastMark > 150) {
+            const blockedByBreak = cfg.hasOpenBreak && !cfg.voiceEndsBreak;
+            if (!blockedByBreak && audioRef.current && !audioRef.current.paused) {
+              markRef.current();
+              lastMark = now;
+            }
+          }
+          voiced = true;
+        } else {
+          if (voiced) quietSince = now;
+          voiced = false;
+          floor = floor * 0.98 + rms * 0.02;
+        }
+        if (++frame % 4 === 0) setMicLevel(Math.min(1, rms / (threshold * 2)));
+        if (liveRef.current) liveRef.current.raf = requestAnimationFrame(tick);
+      };
+      liveRef.current = { stream, ctx, raf: 0 };
+      setLiveSnapshot({
+        lines: project.lines,
+        instrumentalBreaks: project.instrumentalBreaks,
+        nextIdx,
+      });
+      setPendingKeep(false);
+      setLiveOn(true);
+      liveRef.current.raf = requestAnimationFrame(tick);
+      audioRef.current?.play().catch(() => undefined);
+      toast.success("Live karaoke on — sing along! Headphones work best.");
+    } catch {
+      toast.error("Couldn't use your microphone. Allow mic access and try again.");
+    }
+  };
+
+  useEffect(() => () => stopLive(false), [stopLive]);
+
+  const keepLive = () => {
+    setPendingKeep(false);
+    setLiveSnapshot(null);
+    toast.success("Timings kept");
+  };
+  const discardLive = () => {
+    if (liveSnapshot) {
+      setProject({
+        ...project,
+        lines: liveSnapshot.lines,
+        instrumentalBreaks: liveSnapshot.instrumentalBreaks,
+      });
+      setNextIdx(liveSnapshot.nextIdx);
+    }
+    setPendingKeep(false);
+    setLiveSnapshot(null);
+  };
+
 
   const startInstrumentalBreak = () => {
     if (project.instrumentalBreaks?.some((item) => item.end === null)) return;
