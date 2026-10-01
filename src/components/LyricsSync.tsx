@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { KaraokeProject } from "@/lib/karaoke-types";
 import { Button } from "@/components/ui/button";
-import { Play, Pause, SkipBack, RotateCcw, Check, Wand2 } from "lucide-react";
+import { Play, Pause, SkipBack, RotateCcw, Check, Wand2, Coffee } from "lucide-react";
 import { toast } from "sonner";
 import { getPrimaryAudioSource, getSyncAudioSource, type StemKey } from "@/lib/audio-source";
 import { decodeToMono, encodeWavBase64, sliceChunk } from "@/lib/audio-wav";
@@ -20,6 +20,8 @@ export function LyricsSync({ project, setProject }: Props) {
   const vocalsRef = useRef<HTMLAudioElement>(null);
   const backingRef = useRef<HTMLAudioElement>(null);
   const instrRef = useRef<HTMLAudioElement>(null);
+  const lyricsListRef = useRef<HTMLDivElement>(null);
+  const lineRefs = useRef<Array<HTMLDivElement | HTMLButtonElement | null>>([]);
   const [time, setTime] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [nextIdx, setNextIdx] = useState(0);
@@ -100,6 +102,9 @@ export function LyricsSync({ project, setProject }: Props) {
       )
     : [];
   const nextWordSlot = wordSlots.findIndex((s) => s.time === null);
+  const nextLineToScroll = wordMode
+    ? (nextWordSlot >= 0 ? wordSlots[nextWordSlot]?.li : project.lines.length - 1)
+    : Math.min(nextIdx, project.lines.length - 1);
 
   const setHighlightMode = (mode: "line" | "word") => {
     setProject({
@@ -110,23 +115,50 @@ export function LyricsSync({ project, setProject }: Props) {
   };
 
   const markCurrent = useCallback(() => {
+    const openBreakIndex = project.instrumentalBreaks?.findIndex((item) => item.end === null) ?? -1;
+    const baseProject = openBreakIndex >= 0
+      ? {
+          ...project,
+          instrumentalBreaks: project.instrumentalBreaks?.map((item, index) =>
+            index === openBreakIndex ? { ...item, end: time } : item,
+          ),
+        }
+      : project;
     if (wordMode) {
       const slot = nextWordSlot;
       if (slot < 0) return;
       const { li, wi } = wordSlots[slot];
-      const lines = project.lines.map((l, i) => {
+      const lines = baseProject.lines.map((l, i) => {
         if (i !== li) return l;
         const words = ensureWords(l).map((w, j) => (j === wi ? { ...w, time } : w));
         return { ...l, words, time: wi === 0 ? time : (l.time ?? time) };
       });
-      setProject({ ...project, lines });
+      setProject({ ...baseProject, lines });
       return;
     }
     if (nextIdx >= project.lines.length) return;
-    const lines = project.lines.map((l, i) => (i === nextIdx ? { ...l, time } : l));
-    setProject({ ...project, lines });
+    const lines = baseProject.lines.map((l, i) => (i === nextIdx ? { ...l, time } : l));
+    setProject({ ...baseProject, lines });
     setNextIdx(nextIdx + 1);
   }, [nextIdx, nextWordSlot, project, setProject, time, wordMode, wordSlots]);
+
+  const startInstrumentalBreak = () => {
+    if (project.instrumentalBreaks?.some((item) => item.end === null)) return;
+    setProject({
+      ...project,
+      instrumentalBreaks: [
+        ...(project.instrumentalBreaks ?? []),
+        { id: `${Date.now()}`, start: time, end: null },
+      ],
+    });
+  };
+
+  useEffect(() => {
+    const nextLine = lineRefs.current[nextLineToScroll];
+    const list = lyricsListRef.current;
+    if (!nextLine || !list) return;
+    nextLine.scrollIntoView({ behavior: "smooth", block: "center" });
+  }, [nextLineToScroll]);
 
   const resetSync = () => {
     setProject({
@@ -520,6 +552,17 @@ export function LyricsSync({ project, setProject }: Props) {
           <SkipBack className="size-4" /> -3s
         </Button>
         <Button
+          onClick={startInstrumentalBreak}
+          disabled={project.instrumentalBreaks?.some((item) => item.end === null)}
+          size="sm"
+          variant="outline"
+        >
+          <Coffee className="size-4" />
+          {project.instrumentalBreaks?.some((item) => item.end === null)
+            ? "Break active — press Space"
+            : "Instrumental break"}
+        </Button>
+        <Button
           onClick={autoSync}
           disabled={syncing}
           size="sm"
@@ -551,15 +594,19 @@ export function LyricsSync({ project, setProject }: Props) {
         </span>
       </div>
 
-      <div className="max-h-[420px] overflow-auto rounded-xl border border-border bg-card/40 p-3">
+      <div ref={lyricsListRef} className="max-h-[420px] overflow-auto rounded-xl border border-border bg-card/40 p-3">
         {project.lines.map((line, i) => {
           const isDone = line.time !== null;
           if (wordMode) {
             const words = ensureWords(line);
             return (
-              <div key={i} className="flex items-start gap-3 rounded-lg px-3 py-2">
+              <div
+                key={i}
+                ref={(element) => { lineRefs.current[i] = element; }}
+                className="flex items-start gap-3 rounded-lg px-3 py-2"
+              >
                 <span className="w-12 shrink-0 pt-1 font-mono text-xs text-muted-foreground tabular-nums">
-                  {isDone ? `${line.time!.toFixed(2)}s` : "—"}
+                  {isDone && line.time !== null ? `${line.time.toFixed(2)}s` : "—"}
                 </span>
                 <div className="flex flex-wrap gap-1">
                   {words.map((w, wi) => {
@@ -609,13 +656,14 @@ export function LyricsSync({ project, setProject }: Props) {
           return (
             <button
               key={i}
+              ref={(element) => { lineRefs.current[i] = element; }}
               onClick={() => jumpToLine(i)}
               className={`flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left transition ${
                 isNext ? "bg-primary/20 ring-1 ring-primary" : "hover:bg-muted/50"
               }`}
             >
               <span className="w-12 shrink-0 font-mono text-xs text-muted-foreground tabular-nums">
-                {isDone ? `${line.time!.toFixed(2)}s` : "—"}
+                {isDone && line.time !== null ? `${line.time.toFixed(2)}s` : "—"}
               </span>
               <span className={isDone ? "text-foreground" : "text-muted-foreground"}>
                 {line.text}
