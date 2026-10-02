@@ -737,6 +737,8 @@ export function LyricsSync({ project, setProject }: Props) {
 
       <div className="flex items-center gap-3 rounded-lg border border-border bg-card/40 px-3 py-2">
 
+        <Switch
+          id="highlight-mode"
           checked={wordMode}
           onCheckedChange={(checked) => setHighlightMode(checked ? "word" : "line")}
         />
