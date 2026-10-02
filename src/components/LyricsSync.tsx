@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { KaraokeProject } from "@/lib/karaoke-types";
 import { Button } from "@/components/ui/button";
-import { Play, Pause, SkipBack, RotateCcw, Check, Wand2, Coffee } from "lucide-react";
+import { Play, Pause, SkipBack, RotateCcw, Check, Wand2, Coffee, Mic, MicOff } from "lucide-react";
 import { toast } from "sonner";
 import { getPrimaryAudioSource, getSyncAudioSource, type StemKey } from "@/lib/audio-source";
 import { decodeToMono, encodeWavBase64, sliceChunk } from "@/lib/audio-wav";
