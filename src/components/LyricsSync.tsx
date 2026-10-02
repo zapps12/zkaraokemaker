@@ -7,6 +7,7 @@ import { getPrimaryAudioSource, getSyncAudioSource, type StemKey } from "@/lib/a
 import { decodeToMono, encodeWavBase64, sliceChunk } from "@/lib/audio-wav";
 import { alignLyricsChunk } from "@/lib/lyric-align.functions";
 import { ensureWords, withWords } from "@/lib/word-timing";
+import { snapLinesToAudio } from "@/lib/onset-snap";
 import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
 
@@ -454,7 +455,8 @@ export function LyricsSync({ project, setProject }: Props) {
         searchStart = fixed + minLineGap;
       }
 
-      const lines = project.lines.map((line, i) => ({ ...line, time: chosen[i] ?? null }));
+      const rough = project.lines.map((line, i) => ({ ...line, time: chosen[i] ?? null }));
+      const lines = snapLinesToAudio(rough, mono, sr, duration);
       setProject({ ...project, lines });
       setNextIdx(project.lines.length);
       toast.success(`Estimated timings from ${syncSource.label} — tap any line to fine-tune`);
@@ -570,18 +572,23 @@ export function LyricsSync({ project, setProject }: Props) {
         ).toFixed(2);
       }
 
+      const aiLines = project.lines.map((l, i) => ({ ...l, time: filled[i] ?? null }));
       setProject({
         ...project,
-        lines: project.lines.map((l, i) => ({ ...l, time: filled[i] ?? null })),
+        lines: snapLinesToAudio(aiLines, mono, 16000, duration),
       });
       setNextIdx(project.lines.length);
       toast.success(`AI synced ${timedCount}/${project.lines.length} lines — tap a line to adjust`);
     } catch (e) {
       console.error(e);
       const message = e instanceof Error ? e.message : "AI sync failed";
-      toast.error(message.replace(/^Alignment failed \(\d+\):\s*/, "AI sync failed: ").slice(0, 220));
+      toast.message(
+        `${message.replace(/^Alignment failed \(\d+\):\s*/, "AI unavailable: ").slice(0, 160)} — using offline sync instead`,
+      );
+      setSyncStatus("");
+      await heuristicSync();
+      return;
     } finally {
-      setSyncing(false);
       setSyncStatus("");
     }
   };
