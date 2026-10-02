@@ -102,9 +102,6 @@ export function LyricsSync({ project, setProject }: Props) {
       )
     : [];
   const nextWordSlot = wordSlots.findIndex((s) => s.time === null);
-  const nextLineToScroll = wordMode
-    ? (nextWordSlot >= 0 ? wordSlots[nextWordSlot]?.li : project.lines.length - 1)
-    : Math.min(nextIdx, project.lines.length - 1);
 
   const setHighlightMode = (mode: "line" | "word") => {
     setProject({
@@ -266,15 +263,6 @@ export function LyricsSync({ project, setProject }: Props) {
     });
   };
 
-  useEffect(() => {
-    const nextLine = lineRefs.current[nextLineToScroll];
-    const list = lyricsListRef.current;
-    if (!nextLine || !list) return;
-    // Scroll only the lyric list itself — scrollIntoView would also move the page.
-    const target =
-      nextLine.offsetTop - list.clientHeight / 2 + nextLine.clientHeight / 2;
-    list.scrollTo({ top: Math.max(0, target), behavior: "smooth" });
-  }, [nextLineToScroll]);
 
   const resetSync = () => {
     setProject({
