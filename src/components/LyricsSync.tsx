@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { KaraokeProject } from "@/lib/karaoke-types";
 import { Button } from "@/components/ui/button";
-import { Play, Pause, SkipBack, RotateCcw, Check, Wand2, Coffee } from "lucide-react";
+import { Play, Pause, SkipBack, RotateCcw, Check, Wand2, Coffee, Mic, MicOff } from "lucide-react";
 import { toast } from "sonner";
 import { getPrimaryAudioSource, getSyncAudioSource, type StemKey } from "@/lib/audio-source";
 import { decodeToMono, encodeWavBase64, sliceChunk } from "@/lib/audio-wav";
@@ -695,6 +695,44 @@ export function LyricsSync({ project, setProject }: Props) {
         <span className="ml-auto font-mono text-sm tabular-nums text-muted-foreground">
           {time.toFixed(2)}s
         </span>
+      </div>
+
+      <div className="space-y-2 rounded-lg border border-border bg-card/40 px-3 py-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <Button
+            size="sm"
+            onClick={() => (liveOn ? stopLive(true) : startLive())}
+            className={liveOn ? "" : "bg-gradient-brand text-white"}
+            variant={liveOn ? "destructive" : "default"}
+          >
+            {liveOn ? <MicOff className="size-4" /> : <Mic className="size-4" />}
+            {liveOn ? "Stop live karaoke" : "Live karaoke (sing to sync)"}
+          </Button>
+          {liveOn && (
+            <div className="h-2 w-28 overflow-hidden rounded-full bg-muted" aria-label="Mic level">
+              <div
+                className="h-full bg-gradient-brand transition-[width] duration-75"
+                style={{ width: `${micLevel * 100}%` }}
+              />
+            </div>
+          )}
+          <div className="ml-auto flex items-center gap-2">
+            <Switch id="voice-ends-break" checked={voiceEndsBreak} onCheckedChange={setVoiceEndsBreak} />
+            <Label htmlFor="voice-ends-break" className="text-sm">
+              Singing ends instrumental break
+            </Label>
+          </div>
+        </div>
+        <p className="text-xs text-muted-foreground">
+          Each time you start singing a {wordMode ? "word" : "line"}, it gets stamped and highlighted. Space still works too. Use headphones so the mic only hears you.
+        </p>
+        {pendingKeep && (
+          <div className="flex flex-wrap items-center gap-2 rounded-md bg-muted/50 px-3 py-2">
+            <span className="text-sm">Keep the timings from your performance?</span>
+            <Button size="sm" onClick={keepLive} className="bg-gradient-brand text-white">Keep</Button>
+            <Button size="sm" variant="ghost" onClick={discardLive}>Discard</Button>
+          </div>
+        )}
       </div>
 
       <div className="flex items-center gap-3 rounded-lg border border-border bg-card/40 px-3 py-2">
