@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState } from "react";
+import { Mic, MicOff } from "lucide-react";
+import { toast } from "sonner";
 import type { KaraokeProject } from "@/lib/karaoke-types";
 import { getPrimaryAudioSource, type StemKey } from "@/lib/audio-source";
-import { lineProgress } from "@/lib/word-timing";
+import { ensureWords, lineProgress } from "@/lib/word-timing";
+import { Button } from "@/components/ui/button";
 import logo from "@/assets/zkaraoke-logo-new.png.asset.json";
 
 interface Props {
@@ -19,6 +22,104 @@ export function KaraokePreview({ project }: Props) {
 
   const [currentTime, setCurrentTime] = useState(0);
   const [playing, setPlaying] = useState(false);
+
+  // "Follow my voice": the mic listens while the song plays and the highlight
+  // clock is driven by the singer's onsets instead of the raw audio clock.
+  const [followVoice, setFollowVoice] = useState(false);
+  const [micLevel, setMicLevel] = useState(0);
+  const [voiceTime, setVoiceTime] = useState(0);
+  const voiceTimeRef = useRef(0);
+  const micStreamRef = useRef<MediaStream | null>(null);
+  const micCtxRef = useRef<AudioContext | null>(null);
+
+  const stopFollowVoice = () => {
+    micStreamRef.current?.getTracks().forEach((t) => t.stop());
+    micStreamRef.current = null;
+    void micCtxRef.current?.close().catch(() => undefined);
+    micCtxRef.current = null;
+    setFollowVoice(false);
+    setMicLevel(0);
+  };
+
+  const startFollowVoice = async () => {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+      });
+      micStreamRef.current = stream;
+      const ctx = new AudioContext();
+      micCtxRef.current = ctx;
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 1024;
+      ctx.createMediaStreamSource(stream).connect(analyser);
+      const startAt = mainRef.current?.currentTime ?? 0;
+      voiceTimeRef.current = startAt;
+      setVoiceTime(startAt);
+      setFollowVoice(true);
+
+      const buf = new Float32Array(analyser.fftSize);
+      let floor = 0.004;
+      let quietMs = 1000;
+      let last = performance.now();
+      let frame = 0;
+      const tick = () => {
+        if (!micStreamRef.current) return;
+        const now = performance.now();
+        const dt = Math.min(0.1, (now - last) / 1000);
+        last = now;
+        analyser.getFloatTimeDomainData(buf);
+        let sum = 0;
+        for (let i = 0; i < buf.length; i++) sum += buf[i] * buf[i];
+        const rms = Math.sqrt(sum / buf.length);
+        setMicLevel(Math.min(1, rms * 6));
+
+        // Next timed anchor ahead of the voice cursor (word or line).
+        const vt = voiceTimeRef.current;
+        let nextAnchor: number | null = null;
+        for (const line of project.lines) {
+          if (line.time === null) continue;
+          if (project.style.highlightMode === "word") {
+            for (const w of ensureWords(line)) {
+              if (w.time !== null && w.time > vt + 0.05) {
+                nextAnchor = nextAnchor === null ? w.time : Math.min(nextAnchor, w.time);
+              }
+            }
+          }
+          if (line.time > vt + 0.05) {
+            nextAnchor = nextAnchor === null ? line.time : Math.min(nextAnchor, line.time);
+          }
+        }
+
+        const threshold = Math.max(floor * 3, 0.015);
+        if (rms > threshold) {
+          const wasQuiet = quietMs;
+          quietMs = 0;
+          // A new sung note: if we're behind the next syllable, jump to it.
+          if (wasQuiet >= 180 && nextAnchor !== null && vt < nextAnchor - 0.08) {
+            voiceTimeRef.current = nextAnchor;
+          }
+        } else {
+          quietMs += dt * 1000;
+          floor = floor * 0.98 + rms * 0.02;
+        }
+
+        // Between onsets the voice clock runs at real speed, but never runs
+        // far past the next syllable — it waits for the singer.
+        voiceTimeRef.current += dt;
+        if (nextAnchor !== null) {
+          voiceTimeRef.current = Math.min(voiceTimeRef.current, nextAnchor + 0.6);
+        }
+        setVoiceTime(voiceTimeRef.current);
+        frame = requestAnimationFrame(tick);
+      };
+      frame = requestAnimationFrame(tick);
+      return () => cancelAnimationFrame(frame);
+    } catch {
+      toast.error("Microphone blocked — allow mic access to use Follow my voice");
+    }
+  };
+
+  useEffect(() => () => stopFollowVoice(), []);
 
   // Sync stem audios to main audio
   useEffect(() => {
