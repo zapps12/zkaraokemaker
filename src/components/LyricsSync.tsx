@@ -115,17 +115,22 @@ export function LyricsSync({ project, setProject }: Props) {
   // Auto-scroll: keep the next line/word visible inside the lyric list only.
   // Scrolls the list container directly (never scrollIntoView, which also
   // scrolls the page).
+  const scrollTargetIdx = wordMode
+    ? (nextWordSlot >= 0 ? wordSlots[nextWordSlot].li : project.lines.length - 1)
+    : nextIdx;
   useEffect(() => {
     const list = lyricsListRef.current;
-    if (!list) return;
-    const targetIdx = wordMode
-      ? (nextWordSlot >= 0 ? wordSlots[nextWordSlot].li : project.lines.length - 1)
-      : nextIdx;
-    const target = lineRefs.current[targetIdx];
-    if (!target) return;
-    const top = target.offsetTop - list.clientHeight / 2 + target.clientHeight / 2;
-    list.scrollTo({ top: Math.max(0, top), behavior: "smooth" });
-  }, [nextIdx, nextWordSlot, wordMode, wordSlots, project.lines.length]);
+    const target = lineRefs.current[scrollTargetIdx];
+    if (!list || !target) return;
+    // Measure relative to the list itself (offsetTop is relative to the
+    // nearest positioned ancestor, which is NOT the list).
+    const listRect = list.getBoundingClientRect();
+    const targetRect = target.getBoundingClientRect();
+    const offsetInList = targetRect.top - listRect.top + list.scrollTop;
+    const top = offsetInList - list.clientHeight / 2 + targetRect.height / 2;
+    const max = list.scrollHeight - list.clientHeight;
+    list.scrollTo({ top: Math.min(max, Math.max(0, top)), behavior: "smooth" });
+  }, [scrollTargetIdx]);
 
   const markCurrent = useCallback(() => {
     const time = audioRef.current?.currentTime ?? 0;
