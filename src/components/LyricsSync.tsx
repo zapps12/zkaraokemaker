@@ -112,6 +112,21 @@ export function LyricsSync({ project, setProject }: Props) {
     });
   };
 
+  // Auto-scroll: keep the next line/word visible inside the lyric list only.
+  // Scrolls the list container directly (never scrollIntoView, which also
+  // scrolls the page).
+  useEffect(() => {
+    const list = lyricsListRef.current;
+    if (!list) return;
+    const targetIdx = wordMode
+      ? (nextWordSlot >= 0 ? wordSlots[nextWordSlot].li : project.lines.length - 1)
+      : nextIdx;
+    const target = lineRefs.current[targetIdx];
+    if (!target) return;
+    const top = target.offsetTop - list.clientHeight / 2 + target.clientHeight / 2;
+    list.scrollTo({ top: Math.max(0, top), behavior: "smooth" });
+  }, [nextIdx, nextWordSlot, wordMode, wordSlots, project.lines.length]);
+
   const markCurrent = useCallback(() => {
     const time = audioRef.current?.currentTime ?? 0;
     const openBreakIndex = project.instrumentalBreaks?.findIndex((item) => item.end === null) ?? -1;
