@@ -234,10 +234,13 @@ export function KaraokePreview({ project }: Props) {
     }
   }, [project.stems, primarySource]);
 
+  // When Follow my voice is on, the singer's voice drives the highlight clock.
+  const displayTime = followVoice ? voiceTime : currentTime;
+
   const activeIdx = (() => {
     let idx = -1;
     project.lines.forEach((l, i) => {
-      if (l.time !== null && l.time <= currentTime) idx = i;
+      if (l.time !== null && l.time <= displayTime) idx = i;
     });
     return idx;
   })();
@@ -255,21 +258,21 @@ export function KaraokePreview({ project }: Props) {
     const end = nextTimedLine?.time ?? fallbackEnd;
     return lineProgress(
       activeLine,
-      currentTime,
+      displayTime,
       end,
       project.style.highlightMode === "word",
     );
   })();
 
   const activeBreak = project.instrumentalBreaks?.find(
-    (item) => currentTime >= item.start && (item.end === null || currentTime < item.end),
+    (item) => displayTime >= item.start && (item.end === null || displayTime < item.end),
   );
   const breakProgress = activeBreak
     ? Math.min(
         1,
         Math.max(
           0,
-          (currentTime - activeBreak.start) /
+          (displayTime - activeBreak.start) /
             Math.max(0.1, (activeBreak.end ?? activeBreak.start + 4) - activeBreak.start),
         ),
       )
@@ -386,6 +389,29 @@ export function KaraokePreview({ project }: Props) {
           controls
           className="absolute bottom-0 left-0 w-full"
         />
+      )}
+
+      {/* Follow my voice toggle */}
+      {primarySource && (
+        <div className="absolute bottom-14 right-3 flex items-center gap-2">
+          {followVoice && (
+            <div className="h-1.5 w-16 overflow-hidden rounded-full bg-white/20">
+              <div
+                className="h-full rounded-full bg-emerald-400 transition-[width] duration-75"
+                style={{ width: `${Math.round(micLevel * 100)}%` }}
+              />
+            </div>
+          )}
+          <Button
+            size="sm"
+            variant={followVoice ? "default" : "secondary"}
+            className="gap-1.5 shadow-lg"
+            onClick={() => (followVoice ? stopFollowVoice() : void startFollowVoice())}
+          >
+            {followVoice ? <MicOff className="h-3.5 w-3.5" /> : <Mic className="h-3.5 w-3.5" />}
+            {followVoice ? "Stop following" : "Follow my voice"}
+          </Button>
+        </div>
       )}
       {project.stems.vocals && primaryStemKey !== "vocals" && (
         <audio ref={vocalsRef} src={project.stems.vocals.url} />
