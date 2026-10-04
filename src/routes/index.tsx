@@ -16,6 +16,7 @@ import {
   LogIn,
   FileText,
   FileUp,
+  Search,
 } from "lucide-react";
 import { downloadLrc, parseLrc } from "@/lib/export-lrc";
 
@@ -73,6 +74,23 @@ function Home() {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((_e, s) => setUser(s?.user ?? null));
     return () => subscription.unsubscribe();
+  }, []);
+
+  // Song picked from the YouTube catalog
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const yt = params.get("yt");
+    if (!yt) return;
+    setProject((p) => ({
+      ...p,
+      youtubeId: yt,
+      audioUrl: null,
+      audioPath: null,
+      songName: params.get("title") || p.songName,
+      artist: params.get("artist") || p.artist,
+    }));
+    window.history.replaceState(null, "", "/");
+    toast.success("Song loaded from YouTube — paste the lyrics and press Space to sync");
   }, []);
 
   // Load a stashed project (set by /projects page when opening one)
@@ -265,6 +283,11 @@ function Home() {
                 </Link>
               </Button>
             )}
+            <Button asChild variant="outline" size="sm" className="gap-2">
+              <Link to="/catalog">
+                <Search className="size-4" /> Song catalog
+              </Link>
+            </Button>
             <input
               ref={lrcInputRef}
               type="file"
@@ -372,6 +395,24 @@ function Home() {
                     />
                   </label>
                 </div>
+
+                {project.youtubeId && !project.audioUrl && (
+                  <div className="flex items-center justify-between gap-2 rounded-lg border border-border bg-background/40 p-2 text-xs">
+                    <span>Playing from YouTube</span>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => setProject({ ...project, youtubeId: null })}
+                    >
+                      Remove
+                    </Button>
+                  </div>
+                )}
+                <Button asChild variant="secondary" size="sm" className="w-full gap-2">
+                  <Link to="/catalog">
+                    <Search className="size-4" /> Find a song on YouTube
+                  </Link>
+                </Button>
 
                 <div>
                   <Label className="text-xs">Lyrics (one line per row)</Label>

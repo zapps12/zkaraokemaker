@@ -90,6 +90,8 @@ function pickMime(): { mime: string; ext: string } {
 export async function exportKaraokeVideo(project: KaraokeProject, opts: ExportOptions = {}) {
   const primarySource = getPrimaryAudioSource(project);
   if (!primarySource) throw new Error("Upload an audio file or stems first");
+  if (primarySource.kind === "youtube")
+    throw new Error("YouTube songs can't be recorded into a video — upload the audio file to export MP4");
 
   const fps = opts.fps ?? 30;
   const canvas = document.createElement("canvas");
