@@ -433,7 +433,7 @@ function Home() {
                       variant="secondary"
                       className="w-full gap-2"
                       disabled={fetchingYtAudio}
-                      onClick={() => void fetchYouTubeAudio()}
+                      onClick={() => project.youtubeId && void fetchYouTubeAudio(project.youtubeId)}
                     >
                       {fetchingYtAudio ? (
                         <Loader2 className="size-4 animate-spin" />
