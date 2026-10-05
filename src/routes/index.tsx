@@ -95,6 +95,22 @@ function Home() {
     toast.success("Song loaded from YouTube — paste the lyrics and press Space to sync");
   }, []);
 
+  // Pull the real audio out of the YouTube video so export & auto-sync work
+  const fetchYouTubeAudio = async () => {
+    if (!project.youtubeId || fetchingYtAudio) return;
+    setFetchingYtAudio(true);
+    const t = toast.loading("Downloading the song's audio — this can take a minute…");
+    try {
+      const res = await downloadYouTubeAudio({ data: { videoId: project.youtubeId } });
+      setProject((p) => ({ ...p, audioUrl: res.audioUrl, youtubeId: null }));
+      toast.success("Audio downloaded — export and auto-sync now work!", { id: t });
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Couldn't download the audio", { id: t });
+    } finally {
+      setFetchingYtAudio(false);
+    }
+  };
+
   // Load a stashed project (set by /projects page when opening one)
   useEffect(() => {
     const loaded = popLoad();
