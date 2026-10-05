@@ -32,6 +32,7 @@ import { popLoad, rehydrateProject, sanitizeForSave } from "@/lib/project-storag
 import { uploadMedia } from "@/lib/media-upload";
 import { supabase } from "@/integrations/supabase/client";
 import { hasPlayableAudio } from "@/lib/audio-source";
+import { downloadYouTubeAudio } from "@/lib/youtube-download.functions";
 import type { User } from "@supabase/supabase-js";
 import { toast } from "sonner";
 
@@ -66,6 +67,7 @@ function Home() {
   const [user, setUser] = useState<User | null>(null);
   const [saving, setSaving] = useState(false);
   const [projectId, setProjectId] = useState<string | null>(null);
+  const [fetchingYtAudio, setFetchingYtAudio] = useState(false);
 
   // Auth subscription
   useEffect(() => {
