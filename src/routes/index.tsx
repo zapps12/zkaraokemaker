@@ -32,6 +32,7 @@ import { popLoad, rehydrateProject, sanitizeForSave } from "@/lib/project-storag
 import { uploadMedia } from "@/lib/media-upload";
 import { supabase } from "@/integrations/supabase/client";
 import { hasPlayableAudio } from "@/lib/audio-source";
+import { downloadYouTubeAudio } from "@/lib/youtube-download.functions";
 import type { User } from "@supabase/supabase-js";
 import { toast } from "sonner";
 
@@ -66,6 +67,7 @@ function Home() {
   const [user, setUser] = useState<User | null>(null);
   const [saving, setSaving] = useState(false);
   const [projectId, setProjectId] = useState<string | null>(null);
+  const [fetchingYtAudio, setFetchingYtAudio] = useState(false);
 
   // Auth subscription
   useEffect(() => {
@@ -92,6 +94,22 @@ function Home() {
     window.history.replaceState(null, "", "/");
     toast.success("Song loaded from YouTube — paste the lyrics and press Space to sync");
   }, []);
+
+  // Pull the real audio out of the YouTube video so export & auto-sync work
+  const fetchYouTubeAudio = async () => {
+    if (!project.youtubeId || fetchingYtAudio) return;
+    setFetchingYtAudio(true);
+    const t = toast.loading("Downloading the song's audio — this can take a minute…");
+    try {
+      const res = await downloadYouTubeAudio({ data: { videoId: project.youtubeId } });
+      setProject((p) => ({ ...p, audioUrl: res.audioUrl, youtubeId: null }));
+      toast.success("Audio downloaded — export and auto-sync now work!", { id: t });
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Couldn't download the audio", { id: t });
+    } finally {
+      setFetchingYtAudio(false);
+    }
+  };
 
   // Load a stashed project (set by /projects page when opening one)
   useEffect(() => {
@@ -397,14 +415,30 @@ function Home() {
                 </div>
 
                 {project.youtubeId && !project.audioUrl && (
-                  <div className="flex items-center justify-between gap-2 rounded-lg border border-border bg-background/40 p-2 text-xs">
-                    <span>Playing from YouTube</span>
+                  <div className="space-y-2 rounded-lg border border-border bg-background/40 p-2 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <span>Playing from YouTube</span>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => setProject({ ...project, youtubeId: null })}
+                      >
+                        Remove
+                      </Button>
+                    </div>
                     <Button
                       size="sm"
-                      variant="ghost"
-                      onClick={() => setProject({ ...project, youtubeId: null })}
+                      variant="secondary"
+                      className="w-full gap-2"
+                      disabled={fetchingYtAudio}
+                      onClick={() => void fetchYouTubeAudio()}
                     >
-                      Remove
+                      {fetchingYtAudio ? (
+                        <Loader2 className="size-4 animate-spin" />
+                      ) : (
+                        <Download className="size-4" />
+                      )}
+                      {fetchingYtAudio ? "Downloading audio…" : "Download audio (enables export & auto-sync)"}
                     </Button>
                   </div>
                 )}
