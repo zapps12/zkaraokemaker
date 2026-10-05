@@ -415,14 +415,30 @@ function Home() {
                 </div>
 
                 {project.youtubeId && !project.audioUrl && (
-                  <div className="flex items-center justify-between gap-2 rounded-lg border border-border bg-background/40 p-2 text-xs">
-                    <span>Playing from YouTube</span>
+                  <div className="space-y-2 rounded-lg border border-border bg-background/40 p-2 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <span>Playing from YouTube</span>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => setProject({ ...project, youtubeId: null })}
+                      >
+                        Remove
+                      </Button>
+                    </div>
                     <Button
                       size="sm"
-                      variant="ghost"
-                      onClick={() => setProject({ ...project, youtubeId: null })}
+                      variant="secondary"
+                      className="w-full gap-2"
+                      disabled={fetchingYtAudio}
+                      onClick={() => void fetchYouTubeAudio()}
                     >
-                      Remove
+                      {fetchingYtAudio ? (
+                        <Loader2 className="size-4 animate-spin" />
+                      ) : (
+                        <Download className="size-4" />
+                      )}
+                      {fetchingYtAudio ? "Downloading audio…" : "Download audio (enables export & auto-sync)"}
                     </Button>
                   </div>
                 )}
