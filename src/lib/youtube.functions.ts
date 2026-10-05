@@ -43,7 +43,10 @@ export const searchYouTubeSongs = createServerFn({ method: "GET" })
     url.searchParams.set("q", data.q);
     if (data.pageToken) url.searchParams.set("pageToken", data.pageToken);
     url.searchParams.set("key", key);
-    const res = await fetch(url);
+    // The API key has an HTTP-referrer restriction, so send the site's address.
+    const res = await fetch(url, {
+      headers: { Referer: "https://zkaraokemaker.lovable.app/" },
+    });
     if (!res.ok) {
       const body = await res.text();
       console.error("YouTube search failed", res.status, body);
