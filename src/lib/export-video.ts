@@ -16,10 +16,13 @@ const HEIGHT = 720;
 async function loadAudio(url: string): Promise<HTMLAudioElement> {
   const a = new Audio();
   a.src = url;
-  a.crossOrigin = "anonymous";
+  if (!url.startsWith("blob:") && !url.startsWith("data:")) a.crossOrigin = "anonymous";
+  a.preload = "auto";
+  (a as HTMLAudioElement & { playsInline?: boolean }).playsInline = true;
   await new Promise<void>((res, rej) => {
     a.onloadedmetadata = () => res();
-    a.onerror = () => rej(new Error("audio load failed"));
+    a.onerror = () => rej(new Error("Couldn't load the song for export. Try re-uploading the audio file."));
+    a.load();
   });
   return a;
 }
@@ -93,31 +96,36 @@ export async function exportKaraokeVideo(project: KaraokeProject, opts: ExportOp
   if (primarySource.kind === "youtube")
     throw new Error("YouTube songs can't be recorded into a video — upload the audio file to export MP4");
 
+  // Create + resume the audio engine right away, while the click still counts (needed on iPhone/Safari).
+  const AC: typeof AudioContext =
+    window.AudioContext ||
+    (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+  const audioCtx = new AC();
+  void audioCtx.resume().catch(() => {});
+  if (typeof MediaRecorder === "undefined")
+    throw new Error("This browser can't record videos. Try Chrome or update your device.");
+
   const fps = opts.fps ?? 30;
   const canvas = document.createElement("canvas");
   canvas.width = WIDTH;
   canvas.height = HEIGHT;
   const ctx = canvas.getContext("2d")!;
-  const logoImage = await loadImage(logoAsset.url);
+  const logoImage = await loadImage(logoAsset.url).catch(() => null);
 
   // Load background asset
   let bgImage: HTMLImageElement | null = null;
   let bgVideo: HTMLVideoElement | null = null;
   if (project.background.type === "image" && project.background.url) {
-    bgImage = await loadImage(project.background.url);
+    bgImage = await loadImage(project.background.url).catch(() => null);
   } else if (project.background.type === "video" && project.background.url) {
-    bgVideo = await loadVideo(project.background.url);
+    bgVideo = await loadVideo(project.background.url).catch(() => null);
   }
 
   // Audio setup with WebAudio mixing
-  const AC: typeof AudioContext =
-    window.AudioContext ||
-    (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-  const audioCtx = new AC();
   const dest = audioCtx.createMediaStreamDestination();
 
   const main = await loadAudio(primarySource.url);
-  const duration = main.duration;
+  const duration = Number.isFinite(main.duration) && main.duration > 0 ? main.duration : 1;
   const mainSrc = audioCtx.createMediaElementSource(main);
   if (primarySource.kind === "stem") {
     const gain = audioCtx.createGain();
@@ -278,11 +286,13 @@ export async function exportKaraokeVideo(project: KaraokeProject, opts: ExportOp
 
 
     // ZKARAOKE watermark
+    if (logoImage) {
     const logoWidth = 230;
     const logoHeight = logoWidth * (logoImage.naturalHeight / logoImage.naturalWidth);
     ctx.globalAlpha = 0.92;
     ctx.drawImage(logoImage, WIDTH - logoWidth - 24, 18, logoWidth, logoHeight);
     ctx.globalAlpha = 1;
+    }
 
     // Song info
     if (project.songName || project.artist) {

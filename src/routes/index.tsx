@@ -85,7 +85,10 @@ function Home() {
     const t = toast.loading("Downloading the song's audio — this can take a minute…");
     try {
       const res = await downloadYouTubeAudio({ data: { videoId } });
-      setProject((p) => ({ ...p, audioUrl: res.audioUrl, youtubeId: null }));
+      const audioRes = await fetch(res.audioUrl);
+      if (!audioRes.ok) throw new Error("Couldn't load the downloaded song. Try again.");
+      const blobUrl = URL.createObjectURL(await audioRes.blob());
+      setProject((p) => ({ ...p, audioUrl: blobUrl, youtubeId: null }));
       toast.success("Audio downloaded — export and auto-sync now work!", { id: t });
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Couldn't download the audio", { id: t });
