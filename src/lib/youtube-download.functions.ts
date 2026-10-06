@@ -2,7 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 
 const APIFY = "https://api.apify.com/v2";
-const ACTOR = "streamers~youtube-downloader";
+const ACTOR = "lurkapi~youtube-to-mp3-audio-downloader";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -40,23 +40,21 @@ export const downloadYouTubeAudio = createServerFn({ method: "GET" })
     const startRes = await apifyFetch(`/acts/${ACTOR}/runs`, {
       method: "POST",
       body: JSON.stringify({
-        startUrls: [{ url: videoUrl }],
-        downloadVideo: false,
-        downloadAudio: true,
+        videoUrls: [videoUrl],
         audioFormat: "mp3",
+        maxVideosPerUrl: 1,
       }),
     });
     const run = (await startRes.json()) as ApifyRun;
     const runId = run.data.id;
 
-    // Poll until the run finishes (max ~4 minutes).
     let status = run.data.status;
     let datasetId = run.data.defaultDatasetId;
     for (let i = 0; i < 48 && status !== "SUCCEEDED"; i++) {
       if (["FAILED", "ABORTED", "TIMED-OUT"].includes(status)) {
         throw new Error("The song download failed. Try again or upload the audio file instead.");
       }
-      await sleep(5000);
+      await sleep(4000);
       const poll = await apifyFetch(`/actor-runs/${runId}`);
       const polled = (await poll.json()) as ApifyRun;
       status = polled.data.status;
@@ -67,38 +65,14 @@ export const downloadYouTubeAudio = createServerFn({ method: "GET" })
     }
 
     const itemsRes = await apifyFetch(`/datasets/${datasetId}/items?limit=5`);
-    const items = (await itemsRes.json()) as Array<Record<string, unknown>>;
-
-    // The actor returns audio download links under varying keys depending on version.
-    const findUrl = (obj: unknown, depth = 0): string | null => {
-      if (depth > 4 || obj == null) return null;
-      if (typeof obj === "string") {
-        return /^https?:\/\//.test(obj) && /\.(mp3|m4a|opus|webm|wav)(\?|#|$)/i.test(obj) ? obj : null;
-      }
-      if (Array.isArray(obj)) {
-        for (const v of obj) {
-          const hit = findUrl(v, depth + 1);
-          if (hit) return hit;
-        }
-        return null;
-      }
-      if (typeof obj === "object") {
-        const rec = obj as Record<string, unknown>;
-        for (const key of ["audioUrl", "audioDownloadUrl", "downloadUrl", "audio", "url", "link"]) {
-          const hit = findUrl(rec[key], depth + 1);
-          if (hit) return hit;
-        }
-        for (const v of Object.values(rec)) {
-          const hit = findUrl(v, depth + 1);
-          if (hit) return hit;
-        }
-      }
-      return null;
-    };
-
-    for (const item of items) {
-      const url = findUrl(item);
-      if (url) return { audioUrl: url };
+    const items = (await itemsRes.json()) as Array<{ audioFileUrl?: string; error?: string | null }>;
+    const item = items.find((i) => i.audioFileUrl);
+    if (!item?.audioFileUrl) {
+      console.error("Apify items without audio", JSON.stringify(items).slice(0, 500));
+      throw new Error("Couldn't get the audio from that video. Try another one or upload the file.");
     }
-    throw new Error("Couldn't get the audio from that video. Try another one or upload the file.");
+    const m = item.audioFileUrl.match(/key-value-stores\/([A-Za-z0-9]+)\/records\/([A-Za-z0-9_.-]+)/);
+    if (!m) throw new Error("Couldn't get the audio from that video.");
+    // Served through our own proxy so the browser can record/analyse it.
+    return { audioUrl: `/api/public/yt-audio?store=${m[1]}&key=${encodeURIComponent(m[2])}` };
   });
