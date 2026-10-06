@@ -116,9 +116,9 @@ export async function exportKaraokeVideo(project: KaraokeProject, opts: ExportOp
   let bgImage: HTMLImageElement | null = null;
   let bgVideo: HTMLVideoElement | null = null;
   if (project.background.type === "image" && project.background.url) {
-    bgImage = await loadImage(project.background.url);
+    bgImage = await loadImage(project.background.url).catch(() => null);
   } else if (project.background.type === "video" && project.background.url) {
-    bgVideo = await loadVideo(project.background.url);
+    bgVideo = await loadVideo(project.background.url).catch(() => null);
   }
 
   // Audio setup with WebAudio mixing
