@@ -17,6 +17,7 @@ export default defineConfig({
     // which loads a second React copy and crashes with resolveDispatcher().use.
     optimizeDeps: {
       include: [
+        "mp4-muxer",
         "react",
         "react-dom",
         "react-dom/client",

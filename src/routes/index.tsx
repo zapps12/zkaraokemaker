@@ -259,7 +259,7 @@ function Home() {
       const { ext } = await exportKaraokeVideo(project, {
         onProgress: (p) => setProgress(p),
       });
-      toast.success(`Exported .${ext} video — recording happens in real time.`);
+      toast.success(`Exported .${ext} video`);
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Export failed";
       toast.error(msg);
