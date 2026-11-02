@@ -367,3 +367,158 @@ export async function exportKaraokeVideoRealtime(project: KaraokeProject, opts: 
 
   return { ext, size: blob.size };
 }
+
+// ---------- Fast export: builds the MP4 directly, far quicker than real time ----------
+
+async function decodeBuffer(url: string, ctx: BaseAudioContext): Promise<AudioBuffer> {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error("Couldn't load the song for export.");
+  return ctx.decodeAudioData(await res.arrayBuffer());
+}
+
+function waitSeek(v: HTMLVideoElement, time: number) {
+  return new Promise<void>((res) => {
+    const done = () => { v.removeEventListener("seeked", done); res(); };
+    v.addEventListener("seeked", done);
+    v.currentTime = time;
+    setTimeout(done, 400);
+  });
+}
+
+async function fastSupported() {
+  if (typeof VideoEncoder === "undefined" || typeof AudioEncoder === "undefined") return false;
+  try {
+    const v = await VideoEncoder.isConfigSupported({ codec: "avc1.42001f", width: WIDTH, height: HEIGHT, bitrate: 4_000_000, framerate: 30 });
+    const a = await AudioEncoder.isConfigSupported({ codec: "mp4a.40.2", sampleRate: 48000, numberOfChannels: 2, bitrate: 128000 });
+    return Boolean(v.supported && a.supported);
+  } catch { return false; }
+}
+
+async function exportFast(project: KaraokeProject, opts: ExportOptions) {
+  const { Muxer, ArrayBufferTarget } = await import("mp4-muxer");
+  const primary = getPrimaryAudioSource(project)!;
+  const fps = opts.fps ?? 30;
+  const SR = 48000;
+
+  // Mix audio offline
+  const tmp = new OfflineAudioContext(2, SR, SR);
+  const sources: Array<{ buf: AudioBuffer; gain: number }> = [];
+  const mainBuf = await decodeBuffer(primary.url, tmp);
+  sources.push({ buf: mainBuf, gain: primary.kind === "stem" ? (primary.stem.enabled ? primary.stem.volume : 0) : 1 });
+  for (const key of ["vocals", "backing", "instruments"] as const) {
+    const stem = project.stems[key];
+    if (stem && !(primary.kind === "stem" && primary.key === key)) {
+      const b = await decodeBuffer(stem.url, tmp).catch(() => null);
+      if (b) sources.push({ buf: b, gain: stem.enabled ? stem.volume : 0 });
+    }
+  }
+  const duration = mainBuf.duration;
+  const off = new OfflineAudioContext(2, Math.ceil(duration * SR), SR);
+  for (const s of sources) {
+    const n = off.createBufferSource();
+    n.buffer = s.buf;
+    const g = off.createGain();
+    g.gain.value = s.gain;
+    n.connect(g).connect(off.destination);
+    n.start(0);
+  }
+  const mixed = await off.startRendering();
+  opts.onProgress?.(0.05);
+
+  const canvas = document.createElement("canvas");
+  canvas.width = WIDTH;
+  canvas.height = HEIGHT;
+  const ctx = canvas.getContext("2d")!;
+  const logoImage = await loadImage(logoAsset.url).catch(() => null);
+  let bgImage: HTMLImageElement | null = null;
+  let bgVideo: HTMLVideoElement | null = null;
+  if (project.background.type === "image" && project.background.url)
+    bgImage = await loadImage(project.background.url).catch(() => null);
+  else if (project.background.type === "video" && project.background.url)
+    bgVideo = await loadVideo(project.background.url).catch(() => null);
+  const draw = makeRenderer(ctx, project, logoImage, bgImage, bgVideo, duration);
+
+  const muxer = new Muxer({
+    target: new ArrayBufferTarget(),
+    video: { codec: "avc", width: WIDTH, height: HEIGHT, frameRate: fps },
+    audio: { codec: "aac", numberOfChannels: 2, sampleRate: SR },
+    fastStart: "in-memory",
+  });
+  let failure: Error | null = null;
+  const venc = new VideoEncoder({
+    output: (c, m) => muxer.addVideoChunk(c, m),
+    error: (e) => { failure = e as Error; },
+  });
+  venc.configure({ codec: "avc1.42001f", width: WIDTH, height: HEIGHT, bitrate: 4_000_000, framerate: fps });
+  const aenc = new AudioEncoder({
+    output: (c, m) => muxer.addAudioChunk(c, m),
+    error: (e) => { failure = e as Error; },
+  });
+  aenc.configure({ codec: "mp4a.40.2", sampleRate: SR, numberOfChannels: 2, bitrate: 128000 });
+
+  // Audio
+  const L = mixed.getChannelData(0);
+  const R = mixed.getChannelData(1);
+  const step = SR; // 1s blocks
+  for (let i = 0; i < mixed.length; i += step) {
+    const n = Math.min(step, mixed.length - i);
+    const planar = new Float32Array(n * 2);
+    planar.set(L.subarray(i, i + n), 0);
+    planar.set(R.subarray(i, i + n), n);
+    const ad = new AudioData({ format: "f32-planar", sampleRate: SR, numberOfFrames: n, numberOfChannels: 2, timestamp: Math.round((i / SR) * 1e6), data: planar });
+    aenc.encode(ad);
+    ad.close();
+  }
+
+  // Video
+  const total = Math.ceil(duration * fps);
+  const bgDur = bgVideo && Number.isFinite(bgVideo.duration) && bgVideo.duration > 0 ? bgVideo.duration : 0;
+  for (let i = 0; i < total; i++) {
+    if (failure) throw failure;
+    const t = i / fps;
+    if (bgVideo && bgDur) await waitSeek(bgVideo, t % bgDur);
+    draw(t);
+    const frame = new VideoFrame(canvas, { timestamp: Math.round(t * 1e6), duration: Math.round(1e6 / fps) });
+    venc.encode(frame, { keyFrame: i % (fps * 2) === 0 });
+    frame.close();
+    if (venc.encodeQueueSize > 8) {
+      await new Promise<void>((r) => {
+        const check = () => (venc.encodeQueueSize > 4 ? setTimeout(check, 5) : r());
+        check();
+      });
+    }
+    if (i % 15 === 0) {
+      opts.onProgress?.(0.05 + 0.95 * (i / total));
+      await new Promise((r) => setTimeout(r, 0));
+    }
+  }
+  await venc.flush();
+  await aenc.flush();
+  if (failure) throw failure;
+  muxer.finalize();
+  const blob = new Blob([muxer.target.buffer], { type: "video/mp4" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `${project.songName || "karaoke"}.mp4`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+  return { ext: "mp4", size: blob.size, fast: true };
+}
+
+export async function exportKaraokeVideo(project: KaraokeProject, opts: ExportOptions = {}) {
+  const primary = getPrimaryAudioSource(project);
+  if (!primary) throw new Error("Upload an audio file or stems first");
+  if (primary.kind === "youtube")
+    throw new Error("YouTube songs can't be recorded into a video — download the audio first");
+  if (await fastSupported()) {
+    try {
+      return await exportFast(project, opts);
+    } catch (e) {
+      console.error("Fast export failed, falling back to real-time", e);
+    }
+  }
+  return { ...(await exportKaraokeVideoRealtime(project, opts)), fast: false };
+}
