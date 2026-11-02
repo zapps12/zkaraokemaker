@@ -1,0 +1,103 @@
+{
+  "version": 1,
+  "sdk_version": "3.4.0",
+  "path": "/mcp",
+  "auth": {
+    "type": "oauth",
+    "issuer": "https://udrazldwgjrgbqksqnun.supabase.co/auth/v1",
+    "accepted_audiences": [
+      "authenticated"
+    ]
+  },
+  "mcp": {
+    "server": {
+      "name": "zkaraoke-maker",
+      "version": "0.1.0",
+      "title": "ZKARAOKE Maker"
+    },
+    "tools": [
+      {
+        "name": "list_projects",
+        "title": "List karaoke projects",
+        "description": "List your saved ZKARAOKE Maker projects, newest first.",
+        "annotations": {
+          "readOnlyHint": true,
+          "idempotentHint": true,
+          "openWorldHint": false
+        },
+        "inputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false
+        },
+        "outputSchema": null
+      },
+      {
+        "name": "get_project_lyrics",
+        "title": "Get project lyrics",
+        "description": "Get a saved project's lyrics with their sync timestamps, as lines and as an .LRC file.",
+        "annotations": {
+          "readOnlyHint": true,
+          "idempotentHint": true,
+          "openWorldHint": false
+        },
+        "inputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "description": "Project id from list_projects."
+            }
+          },
+          "required": [
+            "id"
+          ],
+          "additionalProperties": false
+        },
+        "outputSchema": null
+      },
+      {
+        "name": "create_project",
+        "title": "Create karaoke project",
+        "description": "Create a new saved project from a song name, artist and lyrics (one line per lyric line). Sync and audio are done later in the app.",
+        "annotations": {
+          "readOnlyHint": false,
+          "idempotentHint": false,
+          "openWorldHint": false
+        },
+        "inputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "type": "object",
+          "properties": {
+            "songName": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "description": "Song title."
+            },
+            "artist": {
+              "description": "Artist name.",
+              "type": "string",
+              "maxLength": 200
+            },
+            "lyrics": {
+              "type": "string",
+              "maxLength": 20000,
+              "description": "Lyrics, one lyric line per text line."
+            }
+          },
+          "required": [
+            "songName",
+            "lyrics"
+          ],
+          "additionalProperties": false
+        },
+        "outputSchema": null
+      }
+    ]
+  }
+}

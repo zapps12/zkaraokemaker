@@ -8,14 +8,25 @@ import { supabase } from "@/integrations/supabase/client";
 import { lovable } from "@/integrations/lovable";
 import { toast } from "sonner";
 import { Loader2 } from "lucide-react";
+import { oauthReturnPath } from "@/lib/oauth-return-path";
 
 export const Route = createFileRoute("/auth")({
   head: () => ({ meta: [{ title: "Sign in — ZKARAOKE Maker" }] }),
+  validateSearch: (s: Record<string, unknown>) => ({
+    next: typeof s["next"] === "string" ? oauthReturnPath(s["next"]) : undefined,
+  }),
   component: AuthPage,
 });
 
 function AuthPage() {
   const navigate = useNavigate();
+  const { next } = Route.useSearch();
+  const returnPath = next && next !== "/" ? next : null;
+  const authUrl = () => window.location.origin + "/auth" + (returnPath ? `?next=${encodeURIComponent(returnPath)}` : "");
+  const goNext = () => {
+    if (returnPath) window.location.assign(new URL(returnPath, window.location.origin).href);
+    else navigate({ to: "/projects" });
+  };
   const [mode, setMode] = useState<"signin" | "signup">("signin");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -23,17 +34,18 @@ function AuthPage() {
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => {
-      if (data.session) navigate({ to: "/projects" });
+      if (data.session) goNext();
     });
     const { data: { subscription } } = supabase.auth.onAuthStateChange((_e, s) => {
-      if (s) navigate({ to: "/projects" });
+      if (s) goNext();
     });
     return () => subscription.unsubscribe();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [navigate]);
 
   const onGoogle = async () => {
     setBusy(true);
-    const res = await lovable.auth.signInWithOAuth("google", { redirect_uri: window.location.origin + "/auth" });
+    const res = await lovable.auth.signInWithOAuth("google", { redirect_uri: authUrl() });
     if (res.error) { toast.error(res.error.message || "Sign-in failed"); setBusy(false); }
   };
 
@@ -44,7 +56,7 @@ function AuthPage() {
       if (mode === "signup") {
         const { error } = await supabase.auth.signUp({
           email, password,
-          options: { emailRedirectTo: window.location.origin + "/auth" },
+          options: { emailRedirectTo: authUrl() },
         });
         if (error) throw error;
         toast.success("Account created — you're signed in.");
