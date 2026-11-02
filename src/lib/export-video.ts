@@ -23,6 +23,7 @@ async function loadAudio(url: string): Promise<HTMLAudioElement> {
     a.onloadedmetadata = () => res();
     a.onerror = () => rej(new Error("Couldn't load the song for export. Try re-uploading the audio file."));
     a.load();
+    setTimeout(() => res(), 8000);
   });
   return a;
 }
@@ -34,6 +35,7 @@ async function loadImage(url: string): Promise<HTMLImageElement> {
   await new Promise<void>((res, rej) => {
     img.onload = () => res();
     img.onerror = () => rej(new Error("image load failed"));
+    setTimeout(() => rej(new Error("image timeout")), 8000);
   });
   return img;
 }
@@ -48,6 +50,8 @@ async function loadVideo(url: string): Promise<HTMLVideoElement> {
   await new Promise<void>((res, rej) => {
     v.onloadedmetadata = () => res();
     v.onerror = () => rej(new Error("video load failed"));
+    v.load();
+    setTimeout(() => rej(new Error("video timeout")), 8000);
   });
   return v;
 }
@@ -90,94 +94,15 @@ function pickMime(): { mime: string; ext: string } {
   return { mime: "", ext: "webm" };
 }
 
-export async function exportKaraokeVideo(project: KaraokeProject, opts: ExportOptions = {}) {
-  const primarySource = getPrimaryAudioSource(project);
-  if (!primarySource) throw new Error("Upload an audio file or stems first");
-  if (primarySource.kind === "youtube")
-    throw new Error("YouTube songs can't be recorded into a video — upload the audio file to export MP4");
-
-  // Create + resume the audio engine right away, while the click still counts (needed on iPhone/Safari).
-  const AC: typeof AudioContext =
-    window.AudioContext ||
-    (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-  const audioCtx = new AC();
-  void audioCtx.resume().catch(() => {});
-  if (typeof MediaRecorder === "undefined")
-    throw new Error("This browser can't record videos. Try Chrome or update your device.");
-
-  const fps = opts.fps ?? 30;
-  const canvas = document.createElement("canvas");
-  canvas.width = WIDTH;
-  canvas.height = HEIGHT;
-  const ctx = canvas.getContext("2d")!;
-  const logoImage = await loadImage(logoAsset.url).catch(() => null);
-
-  // Load background asset
-  let bgImage: HTMLImageElement | null = null;
-  let bgVideo: HTMLVideoElement | null = null;
-  if (project.background.type === "image" && project.background.url) {
-    bgImage = await loadImage(project.background.url).catch(() => null);
-  } else if (project.background.type === "video" && project.background.url) {
-    bgVideo = await loadVideo(project.background.url).catch(() => null);
-  }
-
-  // Audio setup with WebAudio mixing
-  const dest = audioCtx.createMediaStreamDestination();
-
-  const main = await loadAudio(primarySource.url);
-  const duration = Number.isFinite(main.duration) && main.duration > 0 ? main.duration : 1;
-  const mainSrc = audioCtx.createMediaElementSource(main);
-  if (primarySource.kind === "stem") {
-    const gain = audioCtx.createGain();
-    gain.gain.value = primarySource.stem.enabled ? primarySource.stem.volume : 0;
-    mainSrc.connect(gain);
-    gain.connect(dest);
-    gain.connect(audioCtx.destination);
-  } else {
-    mainSrc.connect(dest);
-    mainSrc.connect(audioCtx.destination);
-  }
-
-  const stemNodes: HTMLAudioElement[] = [];
-  const primaryStemKey: StemKey | null = primarySource.kind === "stem" ? primarySource.key : null;
-  for (const key of ["vocals", "backing", "instruments"] as const) {
-    const stem = project.stems[key];
-    if (stem && key !== primaryStemKey) {
-      const el = await loadAudio(stem.url);
-      const src = audioCtx.createMediaElementSource(el);
-      const gain = audioCtx.createGain();
-      gain.gain.value = stem.enabled ? stem.volume : 0;
-      src.connect(gain);
-      gain.connect(dest);
-      gain.connect(audioCtx.destination);
-      stemNodes.push(el);
-    }
-  }
-
-  // Combined stream
-  const videoStream = canvas.captureStream(fps);
-  const stream = new MediaStream([
-    ...videoStream.getVideoTracks(),
-    ...dest.stream.getAudioTracks(),
-  ]);
-
-  const { mime, ext } = pickMime();
-  const recorder = new MediaRecorder(
-    stream,
-    mime ? { mimeType: mime, videoBitsPerSecond: 5_000_000 } : undefined,
-  );
-  const chunks: Blob[] = [];
-  recorder.ondataavailable = (e) => e.data.size > 0 && chunks.push(e.data);
-
-  const done = new Promise<Blob>((resolve) => {
-    recorder.onstop = () => resolve(new Blob(chunks, { type: mime || "video/webm" }));
-  });
-
-  // Render loop
-  let running = true;
-  const renderFrame = () => {
-    if (!running) return;
-    const t = main.currentTime;
+function makeRenderer(
+  ctx: CanvasRenderingContext2D,
+  project: KaraokeProject,
+  logoImage: HTMLImageElement | null,
+  bgImage: HTMLImageElement | null,
+  bgVideo: HTMLVideoElement | null,
+  duration: number,
+) {
+  return (t: number) => {
 
     // Background
     ctx.fillStyle = project.background.color || "#000";
@@ -306,6 +231,98 @@ export async function exportKaraokeVideo(project: KaraokeProject, opts: ExportOp
       ctx.fillText(project.artist, 32, HEIGHT - 24);
     }
 
+  };
+}
+
+export async function exportKaraokeVideoRealtime(project: KaraokeProject, opts: ExportOptions = {}) {
+  const primarySource = getPrimaryAudioSource(project);
+  if (!primarySource) throw new Error("Upload an audio file or stems first");
+  if (primarySource.kind === "youtube")
+    throw new Error("YouTube songs can't be recorded into a video — upload the audio file to export MP4");
+
+  // Create + resume the audio engine right away, while the click still counts (needed on iPhone/Safari).
+  const AC: typeof AudioContext =
+    window.AudioContext ||
+    (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+  const audioCtx = new AC();
+  void audioCtx.resume().catch(() => {});
+  if (typeof MediaRecorder === "undefined")
+    throw new Error("This browser can't record videos. Try Chrome or update your device.");
+
+  const fps = opts.fps ?? 30;
+  const canvas = document.createElement("canvas");
+  canvas.width = WIDTH;
+  canvas.height = HEIGHT;
+  const ctx = canvas.getContext("2d")!;
+  const logoImage = await loadImage(logoAsset.url).catch(() => null);
+
+  // Load background asset
+  let bgImage: HTMLImageElement | null = null;
+  let bgVideo: HTMLVideoElement | null = null;
+  if (project.background.type === "image" && project.background.url) {
+    bgImage = await loadImage(project.background.url).catch(() => null);
+  } else if (project.background.type === "video" && project.background.url) {
+    bgVideo = await loadVideo(project.background.url).catch(() => null);
+  }
+
+  // Audio setup with WebAudio mixing
+  const dest = audioCtx.createMediaStreamDestination();
+
+  const main = await loadAudio(primarySource.url);
+  const duration = Number.isFinite(main.duration) && main.duration > 0 ? main.duration : 1;
+  const mainSrc = audioCtx.createMediaElementSource(main);
+  if (primarySource.kind === "stem") {
+    const gain = audioCtx.createGain();
+    gain.gain.value = primarySource.stem.enabled ? primarySource.stem.volume : 0;
+    mainSrc.connect(gain);
+    gain.connect(dest);
+    gain.connect(audioCtx.destination);
+  } else {
+    mainSrc.connect(dest);
+    mainSrc.connect(audioCtx.destination);
+  }
+
+  const stemNodes: HTMLAudioElement[] = [];
+  const primaryStemKey: StemKey | null = primarySource.kind === "stem" ? primarySource.key : null;
+  for (const key of ["vocals", "backing", "instruments"] as const) {
+    const stem = project.stems[key];
+    if (stem && key !== primaryStemKey) {
+      const el = await loadAudio(stem.url);
+      const src = audioCtx.createMediaElementSource(el);
+      const gain = audioCtx.createGain();
+      gain.gain.value = stem.enabled ? stem.volume : 0;
+      src.connect(gain);
+      gain.connect(dest);
+      gain.connect(audioCtx.destination);
+      stemNodes.push(el);
+    }
+  }
+
+  // Combined stream
+  const videoStream = canvas.captureStream(fps);
+  const stream = new MediaStream([
+    ...videoStream.getVideoTracks(),
+    ...dest.stream.getAudioTracks(),
+  ]);
+
+  const { mime, ext } = pickMime();
+  const recorder = new MediaRecorder(
+    stream,
+    mime ? { mimeType: mime, videoBitsPerSecond: 5_000_000 } : undefined,
+  );
+  const chunks: Blob[] = [];
+  recorder.ondataavailable = (e) => e.data.size > 0 && chunks.push(e.data);
+
+  const done = new Promise<Blob>((resolve) => {
+    recorder.onstop = () => resolve(new Blob(chunks, { type: mime || "video/webm" }));
+  });
+
+  const draw = makeRenderer(ctx, project, logoImage, bgImage, bgVideo, duration);
+  let running = true;
+  const renderFrame = () => {
+    if (!running) return;
+    const t = main.currentTime;
+    draw(t);
     opts.onProgress?.(Math.min(1, t / duration));
   };
 
