@@ -22,7 +22,7 @@ function AuthPage() {
   const navigate = useNavigate();
   const { next } = Route.useSearch();
   const returnPath = next && next !== "/" ? next : null;
-  const authUrl = window.location.origin + "/auth" + (returnPath ? `?next=${encodeURIComponent(returnPath)}` : "");
+  const authUrl = () => window.location.origin + "/auth" + (returnPath ? `?next=${encodeURIComponent(returnPath)}` : "");
   const goNext = () => {
     if (returnPath) window.location.assign(new URL(returnPath, window.location.origin).href);
     else navigate({ to: "/projects" });
@@ -45,7 +45,7 @@ function AuthPage() {
 
   const onGoogle = async () => {
     setBusy(true);
-    const res = await lovable.auth.signInWithOAuth("google", { redirect_uri: authUrl });
+    const res = await lovable.auth.signInWithOAuth("google", { redirect_uri: authUrl() });
     if (res.error) { toast.error(res.error.message || "Sign-in failed"); setBusy(false); }
   };
 
@@ -56,7 +56,7 @@ function AuthPage() {
       if (mode === "signup") {
         const { error } = await supabase.auth.signUp({
           email, password,
-          options: { emailRedirectTo: authUrl },
+          options: { emailRedirectTo: authUrl() },
         });
         if (error) throw error;
         toast.success("Account created — you're signed in.");
