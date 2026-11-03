@@ -503,17 +503,244 @@ async function exportFast(project: KaraokeProject, opts: ExportOptions) {
   return { ext: "mp4", size: blob.size, fast: true };
 }
 
+// ---------- Safe export: picture first, then the song is stitched in with FFmpeg ----------
+// Safari/iPhone record silent audio through MediaRecorder and can't encode AAC with WebCodecs,
+// so we mix the song ourselves and let FFmpeg attach it. The sound is guaranteed this way.
+
+function isSafariLike() {
+  if (typeof navigator === "undefined") return false;
+  const ua = navigator.userAgent;
+  return /iPad|iPhone|iPod/.test(ua) || (/Safari/i.test(ua) && !/Chrome|Chromium|CriOS|FxiOS|Android|Edg/i.test(ua));
+}
+
+async function mixSong(project: KaraokeProject, SR: number): Promise<AudioBuffer> {
+  const primary = getPrimaryAudioSource(project)!;
+  const tmp = new OfflineAudioContext(2, SR, SR);
+  const parts: Array<{ buf: AudioBuffer; gain: number }> = [];
+  const mainBuf = await decodeBuffer(primary.url, tmp);
+  parts.push({ buf: mainBuf, gain: primary.kind === "stem" ? (primary.stem.enabled ? primary.stem.volume : 0) : 1 });
+  for (const key of ["vocals", "backing", "instruments"] as const) {
+    const stem = project.stems[key];
+    if (stem && !(primary.kind === "stem" && primary.key === key)) {
+      const b = await decodeBuffer(stem.url, tmp).catch(() => null);
+      if (b) parts.push({ buf: b, gain: stem.enabled ? stem.volume : 0 });
+    }
+  }
+  const off = new OfflineAudioContext(2, Math.max(1, Math.ceil(mainBuf.duration * SR)), SR);
+  for (const s of parts) {
+    const n = off.createBufferSource();
+    n.buffer = s.buf;
+    const g = off.createGain();
+    g.gain.value = s.gain;
+    n.connect(g).connect(off.destination);
+    n.start(0);
+  }
+  return off.startRendering();
+}
+
+function toWav(buf: AudioBuffer): Uint8Array {
+  const ch = 2;
+  const len = buf.length;
+  const L = buf.getChannelData(0);
+  const R = buf.numberOfChannels > 1 ? buf.getChannelData(1) : L;
+  const out = new ArrayBuffer(44 + len * ch * 2);
+  const v = new DataView(out);
+  const w = (o: number, s: string) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
+  w(0, "RIFF"); v.setUint32(4, 36 + len * ch * 2, true); w(8, "WAVE");
+  w(12, "fmt "); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, ch, true);
+  v.setUint32(24, buf.sampleRate, true); v.setUint32(28, buf.sampleRate * ch * 2, true);
+  v.setUint16(32, ch * 2, true); v.setUint16(34, 16, true);
+  w(36, "data"); v.setUint32(40, len * ch * 2, true);
+  let o = 44;
+  for (let i = 0; i < len; i++) {
+    const l = Math.max(-1, Math.min(1, L[i]));
+    const r = Math.max(-1, Math.min(1, R[i]));
+    v.setInt16(o, l < 0 ? l * 0x8000 : l * 0x7fff, true);
+    v.setInt16(o + 2, r < 0 ? r * 0x8000 : r * 0x7fff, true);
+    o += 4;
+  }
+  return new Uint8Array(out);
+}
+
+async function setupScene(project: KaraokeProject, duration: number) {
+  const canvas = document.createElement("canvas");
+  canvas.width = WIDTH;
+  canvas.height = HEIGHT;
+  const ctx = canvas.getContext("2d")!;
+  const logoImage = await loadImage(logoAsset.url).catch(() => null);
+  let bgImage: HTMLImageElement | null = null;
+  let bgVideo: HTMLVideoElement | null = null;
+  if (project.background.type === "image" && project.background.url)
+    bgImage = await loadImage(project.background.url).catch(() => null);
+  else if (project.background.type === "video" && project.background.url)
+    bgVideo = await loadVideo(project.background.url).catch(() => null);
+  return { canvas, bgVideo, draw: makeRenderer(ctx, project, logoImage, bgImage, bgVideo, duration) };
+}
+
+// Silent picture track, rendered faster than real time with WebCodecs.
+async function renderPictureFast(project: KaraokeProject, duration: number, fps: number, onP: (p: number) => void) {
+  const { Muxer, ArrayBufferTarget } = await import("mp4-muxer");
+  const { canvas, bgVideo, draw } = await setupScene(project, duration);
+  const muxer = new Muxer({
+    target: new ArrayBufferTarget(),
+    video: { codec: "avc", width: WIDTH, height: HEIGHT, frameRate: fps },
+    fastStart: "in-memory",
+  });
+  let failure: Error | null = null;
+  const venc = new VideoEncoder({
+    output: (c, m) => muxer.addVideoChunk(c, m),
+    error: (e) => { failure = e as Error; },
+  });
+  venc.configure({ codec: "avc1.42001f", width: WIDTH, height: HEIGHT, bitrate: 3_000_000, framerate: fps });
+  const total = Math.ceil(duration * fps);
+  const bgDur = bgVideo && Number.isFinite(bgVideo.duration) && bgVideo.duration > 0 ? bgVideo.duration : 0;
+  for (let i = 0; i < total; i++) {
+    if (failure) throw failure;
+    const t = i / fps;
+    if (bgVideo && bgDur) await waitSeek(bgVideo, t % bgDur);
+    draw(t);
+    const frame = new VideoFrame(canvas, { timestamp: Math.round(t * 1e6), duration: Math.round(1e6 / fps) });
+    venc.encode(frame, { keyFrame: i % (fps * 2) === 0 });
+    frame.close();
+    if (venc.encodeQueueSize > 8) {
+      await new Promise<void>((r) => {
+        const check = () => (venc.encodeQueueSize > 4 ? setTimeout(check, 5) : r());
+        check();
+      });
+    }
+    if (i % 15 === 0) {
+      onP(i / total);
+      await new Promise((r) => setTimeout(r, 0));
+    }
+  }
+  await venc.flush();
+  if (failure) throw failure;
+  muxer.finalize();
+  return { data: new Uint8Array(muxer.target.buffer), ext: "mp4" as const };
+}
+
+// Silent picture track recorded in real time (for browsers without WebCodecs).
+async function renderPictureRealtime(project: KaraokeProject, duration: number, fps: number, onP: (p: number) => void) {
+  if (typeof MediaRecorder === "undefined") throw new Error("This browser can't record videos. Try Chrome or update your device.");
+  const { canvas, bgVideo, draw } = await setupScene(project, duration);
+  const stream = canvas.captureStream(fps);
+  const candidates = ["video/mp4;codecs=avc1.42E01E", "video/mp4", "video/webm;codecs=vp8", "video/webm"];
+  const mime = candidates.find((m) => MediaRecorder.isTypeSupported(m)) || "";
+  const rec = new MediaRecorder(stream, mime ? { mimeType: mime, videoBitsPerSecond: 3_000_000 } : undefined);
+  const chunks: Blob[] = [];
+  rec.ondataavailable = (e) => e.data.size > 0 && chunks.push(e.data);
+  const done = new Promise<Blob>((res) => { rec.onstop = () => res(new Blob(chunks, { type: mime || "video/webm" })); });
+  if (bgVideo) { bgVideo.currentTime = 0; bgVideo.play().catch(() => {}); }
+  rec.start(250);
+  const start = performance.now();
+  await new Promise<void>((resolve) => {
+    const iv = window.setInterval(() => {
+      const t = (performance.now() - start) / 1000;
+      draw(Math.min(t, duration));
+      onP(Math.min(1, t / duration));
+      if (t >= duration) { window.clearInterval(iv); resolve(); }
+    }, 1000 / fps);
+  });
+  rec.stop();
+  bgVideo?.pause();
+  const blob = await done;
+  return { data: new Uint8Array(await blob.arrayBuffer()), ext: (mime.includes("mp4") ? "mp4" : "webm") as "mp4" | "webm" };
+}
+
+async function exportWithFfmpeg(project: KaraokeProject, opts: ExportOptions) {
+  const fps = opts.fps ?? 30;
+  const P = (p: number) => opts.onProgress?.(Math.max(0, Math.min(1, p)));
+
+  // Start downloading FFmpeg in the background while we work.
+  const ffReady = (async () => {
+    const { FFmpeg } = await import("@ffmpeg/ffmpeg");
+    const { toBlobURL } = await import("@ffmpeg/util");
+    const base = "https://unpkg.com/@ffmpeg/core@0.12.10/dist/esm";
+    const ff = new FFmpeg();
+    await ff.load({
+      coreURL: await toBlobURL(`${base}/ffmpeg-core.js`, "text/javascript"),
+      wasmURL: await toBlobURL(`${base}/ffmpeg-core.wasm`, "application/wasm"),
+    });
+    return ff;
+  })();
+  ffReady.catch(() => {});
+
+  const song = await mixSong(project, 44100);
+  P(0.04);
+  const duration = song.duration || 1;
+  const wav = toWav(song);
+
+  const canFast =
+    typeof VideoEncoder !== "undefined" &&
+    (await VideoEncoder.isConfigSupported({ codec: "avc1.42001f", width: WIDTH, height: HEIGHT, bitrate: 3_000_000, framerate: fps })
+      .then((r) => Boolean(r.supported)).catch(() => false));
+  const onPic = (p: number) => P(0.05 + 0.75 * p);
+  let picture: { data: Uint8Array; ext: "mp4" | "webm" };
+  try {
+    picture = canFast ? await renderPictureFast(project, duration, fps, onPic) : await renderPictureRealtime(project, duration, fps, onPic);
+  } catch (e) {
+    if (!canFast) throw e;
+    console.error("Fast picture render failed, recording in real time", e);
+    picture = await renderPictureRealtime(project, duration, fps, onPic);
+  }
+  P(0.8);
+
+  let ff;
+  try {
+    ff = await ffReady;
+  } catch (e) {
+    console.error(e);
+    throw new Error("Couldn't load the sound mixer. Check your internet connection and try again.");
+  }
+  ff.on("progress", ({ progress }) => P(0.82 + 0.17 * Math.max(0, Math.min(1, progress))));
+  const vin = `v.${picture.ext}`;
+  const out = picture.ext === "mp4" ? "out.mp4" : "out.webm";
+  await ff.writeFile(vin, picture.data);
+  await ff.writeFile("a.wav", wav);
+  const code = await ff.exec([
+    "-i", vin, "-i", "a.wav",
+    "-map", "0:v:0", "-map", "1:a:0",
+    "-c:v", "copy",
+    "-c:a", picture.ext === "mp4" ? "aac" : "libopus",
+    "-b:a", "160k",
+    "-shortest",
+    ...(picture.ext === "mp4" ? ["-movflags", "+faststart"] : []),
+    out,
+  ]);
+  if (code !== 0) throw new Error("Couldn't add the song to the video.");
+  const result = (await ff.readFile(out)) as Uint8Array;
+  ff.terminate();
+  const ext = picture.ext;
+  const blob = new Blob([result], { type: ext === "mp4" ? "video/mp4" : "video/webm" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `${project.songName || "karaoke"}.${ext}`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+  P(1);
+  return { ext, size: blob.size, fast: canFast };
+}
+
 export async function exportKaraokeVideo(project: KaraokeProject, opts: ExportOptions = {}) {
   const primary = getPrimaryAudioSource(project);
   if (!primary) throw new Error("Upload an audio file or stems first");
   if (primary.kind === "youtube")
     throw new Error("YouTube songs can't be recorded into a video — download the audio first");
-  if (await fastSupported()) {
+  if (!isSafariLike() && (await fastSupported())) {
     try {
       return await exportFast(project, opts);
     } catch (e) {
-      console.error("Fast export failed, falling back to real-time", e);
+      console.error("Fast export failed, using safe export", e);
     }
+  }
+  try {
+    return await exportWithFfmpeg(project, opts);
+  } catch (e) {
+    console.error("Safe export failed, falling back to real-time recording", e);
+    if (isSafariLike()) throw e instanceof Error ? e : new Error("Export failed");
   }
   return { ...(await exportKaraokeVideoRealtime(project, opts)), fast: false };
 }
