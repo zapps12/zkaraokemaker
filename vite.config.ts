@@ -18,6 +18,7 @@ export default defineConfig({
     // Pre-bundle client deps up front so Vite never re-optimizes mid-session,
     // which loads a second React copy and crashes with resolveDispatcher().use.
     optimizeDeps: {
+      exclude: ["@ffmpeg/ffmpeg", "@ffmpeg/util"],
       include: [
         "mp4-muxer",
         "use-webmcp-tool",
