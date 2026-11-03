@@ -445,13 +445,19 @@ async function exportFast(project: KaraokeProject, opts: ExportOptions) {
     fastStart: "in-memory",
   });
   let failure: Error | null = null;
+  let audioChunks = 0;
+  let hasAudioConfig = false;
   const venc = new VideoEncoder({
     output: (c, m) => muxer.addVideoChunk(c, m),
     error: (e) => { failure = e as Error; },
   });
   venc.configure({ codec: "avc1.42001f", width: WIDTH, height: HEIGHT, bitrate: 4_000_000, framerate: fps });
   const aenc = new AudioEncoder({
-    output: (c, m) => muxer.addAudioChunk(c, m),
+    output: (c, m) => {
+      audioChunks++;
+      if (m?.decoderConfig?.description) hasAudioConfig = true;
+      muxer.addAudioChunk(c, m);
+    },
     error: (e) => { failure = e as Error; },
   });
   aenc.configure({ codec: "mp4a.40.2", sampleRate: SR, numberOfChannels: 2, bitrate: 128000 });
@@ -495,6 +501,8 @@ async function exportFast(project: KaraokeProject, opts: ExportOptions) {
   await venc.flush();
   await aenc.flush();
   if (failure) throw failure;
+  // Some browsers encode audio without the setup info players need, giving silent MP4s.
+  if (audioChunks === 0 || !hasAudioConfig) throw new Error("Audio track missing from fast export");
   muxer.finalize();
   const blob = new Blob([muxer.target.buffer], { type: "video/mp4" });
   const url = URL.createObjectURL(blob);
