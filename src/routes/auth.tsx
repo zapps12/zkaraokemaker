@@ -12,9 +12,8 @@ import { oauthReturnPath } from "@/lib/oauth-return-path";
 
 export const Route = createFileRoute("/auth")({
   head: () => ({ meta: [{ title: "Sign in — ZKARAOKE Maker" }] }),
-  validateSearch: (s: Record<string, unknown>) => ({
-    next: typeof s["next"] === "string" ? oauthReturnPath(s["next"]) : undefined,
-  }),
+  validateSearch: (s: Record<string, unknown>): { next?: string } =>
+    typeof s["next"] === "string" ? { next: oauthReturnPath(s["next"]) } : {},
   component: AuthPage,
 });
 

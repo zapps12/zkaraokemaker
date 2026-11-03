@@ -5,6 +5,8 @@ import { Button } from "@/components/ui/button";
 import { Logo } from "@/components/Logo";
 import { Loader2, Plus, Trash2, Music2 } from "lucide-react";
 import { toast } from "sonner";
+import { useWebMCP } from "use-webmcp-tool";
+import { runWebMCPTool } from "@/lib/webmcp-telemetry";
 import { stashLoad } from "@/lib/project-storage";
 import type { KaraokeProject } from "@/lib/karaoke-types";
 
@@ -34,6 +36,18 @@ function ProjectsPage() {
   };
 
   useEffect(() => { load(); }, []);
+
+  useWebMCP({
+    name: "list_projects",
+    description: "List the karaoke projects shown on this My Projects page.",
+    annotations: { readOnlyHint: true, untrustedContentHint: true },
+    execute: () =>
+      runWebMCPTool("list_projects", () => {
+        if (rows === null) return "Projects are still loading.";
+        if (rows.length === 0) return "No projects shown.";
+        return rows.map((r) => `${r.id}: ${r.name || "Untitled"} (${r.data?.lines?.length ?? 0} lines)`).join("\n");
+      }),
+  });
 
   const open = (r: Row) => {
     stashLoad({ ...r.data, /* keep name in songName if missing */ });
