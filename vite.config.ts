@@ -20,6 +20,7 @@ export default defineConfig({
     optimizeDeps: {
       include: [
         "mp4-muxer",
+        "use-webmcp-tool",
         "react",
         "react-dom",
         "react-dom/client",
