@@ -268,35 +268,31 @@ export async function exportKaraokeVideoRealtime(project: KaraokeProject, opts: 
   // Audio setup with WebAudio mixing
   const dest = audioCtx.createMediaStreamDestination();
 
-  const main = await loadAudio(primarySource.url);
-  const duration = Number.isFinite(main.duration) && main.duration > 0 ? main.duration : 1;
-  const mainSrc = audioCtx.createMediaElementSource(main);
-  if (primarySource.kind === "stem") {
-    const gain = audioCtx.createGain();
-    gain.gain.value = primarySource.stem.enabled ? primarySource.stem.volume : 0;
-    mainSrc.connect(gain);
-    gain.connect(dest);
-    gain.connect(audioCtx.destination);
-  } else {
-    mainSrc.connect(dest);
-    mainSrc.connect(audioCtx.destination);
-  }
-
-  const stemNodes: HTMLAudioElement[] = [];
+  // Decoded buffers play reliably into the recorder on Safari (media elements record silent there).
+  const tracks: Array<{ buf: AudioBuffer; gain: number }> = [];
+  const mainBuf = await decodeBuffer(primarySource.url, audioCtx);
+  tracks.push({ buf: mainBuf, gain: primarySource.kind === "stem" ? (primarySource.stem.enabled ? primarySource.stem.volume : 0) : 1 });
   const primaryStemKey: StemKey | null = primarySource.kind === "stem" ? primarySource.key : null;
   for (const key of ["vocals", "backing", "instruments"] as const) {
     const stem = project.stems[key];
     if (stem && key !== primaryStemKey) {
-      const el = await loadAudio(stem.url);
-      const src = audioCtx.createMediaElementSource(el);
-      const gain = audioCtx.createGain();
-      gain.gain.value = stem.enabled ? stem.volume : 0;
-      src.connect(gain);
-      gain.connect(dest);
-      gain.connect(audioCtx.destination);
-      stemNodes.push(el);
+      const b = await decodeBuffer(stem.url, audioCtx).catch(() => null);
+      if (b) tracks.push({ buf: b, gain: stem.enabled ? stem.volume : 0 });
     }
   }
+  const duration = mainBuf.duration || 1;
+  const sources = tracks.map((tr) => {
+    const n = audioCtx.createBufferSource();
+    n.buffer = tr.buf;
+    const g = audioCtx.createGain();
+    g.gain.value = tr.gain;
+    n.connect(g);
+    g.connect(dest);
+    g.connect(audioCtx.destination);
+    return n;
+  });
+  let startAt = 0;
+  const main = { get currentTime() { return startAt ? Math.max(0, audioCtx.currentTime - startAt) : 0; } };
 
   // Combined stream
   const videoStream = canvas.captureStream(fps);
@@ -329,30 +325,21 @@ export async function exportKaraokeVideoRealtime(project: KaraokeProject, opts: 
   const interval = window.setInterval(renderFrame, 1000 / fps);
 
   // Start playback
-  main.currentTime = 0;
-  stemNodes.forEach((s) => (s.currentTime = 0));
   if (bgVideo) {
     bgVideo.currentTime = 0;
     bgVideo.play().catch(() => {});
   }
   if (audioCtx.state === "suspended") await audioCtx.resume();
-
   recorder.start(250);
-  await main.play();
-  stemNodes.forEach((s) => s.play().catch(() => {}));
-
+  startAt = audioCtx.currentTime + 0.1;
+  sources.forEach((n) => n.start(startAt));
   await new Promise<void>((resolve) => {
-    const onEnd = () => {
-      main.removeEventListener("ended", onEnd);
-      resolve();
-    };
-    main.addEventListener("ended", onEnd);
+    sources[0].onended = () => resolve();
   });
 
   running = false;
   window.clearInterval(interval);
   recorder.stop();
-  stemNodes.forEach((s) => s.pause());
   if (bgVideo) bgVideo.pause();
 
   const blob = await done;
