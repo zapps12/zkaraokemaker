@@ -32,7 +32,6 @@ import { popLoad, rehydrateProject, sanitizeForSave } from "@/lib/project-storag
 import { uploadMedia } from "@/lib/media-upload";
 import { supabase } from "@/integrations/supabase/client";
 import { hasPlayableAudio } from "@/lib/audio-source";
-import { downloadYouTubeAudio } from "@/lib/youtube-download.functions";
 import type { User } from "@supabase/supabase-js";
 import { toast } from "sonner";
 
@@ -67,7 +66,6 @@ function Home() {
   const [user, setUser] = useState<User | null>(null);
   const [saving, setSaving] = useState(false);
   const [projectId, setProjectId] = useState<string | null>(null);
-  const [fetchingYtAudio, setFetchingYtAudio] = useState(false);
 
   // Auth subscription
   useEffect(() => {
@@ -76,44 +74,6 @@ function Home() {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((_e, s) => setUser(s?.user ?? null));
     return () => subscription.unsubscribe();
-  }, []);
-
-  // Pull the real audio out of a YouTube video so export & auto-sync work
-  const fetchYouTubeAudio = async (videoId: string) => {
-    if (fetchingYtAudio) return;
-    setFetchingYtAudio(true);
-    const t = toast.loading("Downloading the song's audio — this can take a minute…");
-    try {
-      const res = await downloadYouTubeAudio({ data: { videoId } });
-      const audioRes = await fetch(res.audioUrl);
-      if (!audioRes.ok) throw new Error("Couldn't load the downloaded song. Try again.");
-      const blobUrl = URL.createObjectURL(await audioRes.blob());
-      setProject((p) => ({ ...p, audioUrl: blobUrl, youtubeId: null }));
-      toast.success("Audio downloaded — export and auto-sync now work!", { id: t });
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Couldn't download the audio", { id: t });
-    } finally {
-      setFetchingYtAudio(false);
-    }
-  };
-
-  // Song picked from the YouTube catalog — download its audio right away
-  useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const yt = params.get("yt");
-    if (!yt) return;
-    setProject((p) => ({
-      ...p,
-      youtubeId: yt,
-      audioUrl: null,
-      audioPath: null,
-      songName: params.get("title") || p.songName,
-      artist: params.get("artist") || p.artist,
-    }));
-    window.history.replaceState(null, "", "/");
-    toast.success("Song loaded from YouTube — paste the lyrics and press Space to sync");
-    void fetchYouTubeAudio(yt);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Load a stashed project (set by /projects page when opening one)
@@ -306,11 +266,6 @@ function Home() {
                 </Link>
               </Button>
             )}
-            <Button asChild variant="outline" size="sm" className="gap-2">
-              <Link to="/catalog">
-                <Search className="size-4" /> Song catalog
-              </Link>
-            </Button>
             <input
               ref={lrcInputRef}
               type="file"
@@ -418,40 +373,6 @@ function Home() {
                     />
                   </label>
                 </div>
-
-                {project.youtubeId && !project.audioUrl && (
-                  <div className="space-y-2 rounded-lg border border-border bg-background/40 p-2 text-xs">
-                    <div className="flex items-center justify-between gap-2">
-                      <span>Playing from YouTube</span>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        onClick={() => setProject({ ...project, youtubeId: null })}
-                      >
-                        Remove
-                      </Button>
-                    </div>
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      className="w-full gap-2"
-                      disabled={fetchingYtAudio}
-                      onClick={() => project.youtubeId && void fetchYouTubeAudio(project.youtubeId)}
-                    >
-                      {fetchingYtAudio ? (
-                        <Loader2 className="size-4 animate-spin" />
-                      ) : (
-                        <Download className="size-4" />
-                      )}
-                      {fetchingYtAudio ? "Downloading audio…" : "Download audio (enables export & auto-sync)"}
-                    </Button>
-                  </div>
-                )}
-                <Button asChild variant="secondary" size="sm" className="w-full gap-2">
-                  <Link to="/catalog">
-                    <Search className="size-4" /> Find a song on YouTube
-                  </Link>
-                </Button>
 
                 <div>
                   <Label className="text-xs">Lyrics (one line per row)</Label>

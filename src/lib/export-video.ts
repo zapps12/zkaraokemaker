@@ -237,8 +237,6 @@ function makeRenderer(
 export async function exportKaraokeVideoRealtime(project: KaraokeProject, opts: ExportOptions = {}) {
   const primarySource = getPrimaryAudioSource(project);
   if (!primarySource) throw new Error("Upload an audio file or stems first");
-  if (primarySource.kind === "youtube")
-    throw new Error("YouTube songs can't be recorded into a video — upload the audio file to export MP4");
 
   // Create + resume the audio engine right away, while the click still counts (needed on iPhone/Safari).
   const AC: typeof AudioContext =
@@ -727,8 +725,6 @@ async function exportWithFfmpeg(project: KaraokeProject, opts: ExportOptions) {
 export async function exportKaraokeVideo(project: KaraokeProject, opts: ExportOptions = {}) {
   const primary = getPrimaryAudioSource(project);
   if (!primary) throw new Error("Upload an audio file or stems first");
-  if (primary.kind === "youtube")
-    throw new Error("YouTube songs can't be recorded into a video — download the audio first");
   if (!isSafariLike() && (await fastSupported())) {
     try {
       return await exportFast(project, opts);
