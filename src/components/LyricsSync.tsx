@@ -10,7 +10,6 @@ import { ensureWords, withWords } from "@/lib/word-timing";
 import { snapLinesToAudio } from "@/lib/onset-snap";
 import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
-import { YouTubeAudio } from "@/components/YouTubeAudio";
 
 interface Props {
   project: KaraokeProject;
@@ -660,15 +659,7 @@ export function LyricsSync({ project, setProject }: Props) {
 
   return (
     <div className="space-y-4">
-      {playbackSource.kind === "youtube" ? (
-        <YouTubeAudio
-          videoId={playbackSource.videoId}
-          mediaRef={audioRef}
-          className="aspect-video w-full max-w-sm overflow-hidden rounded-lg"
-        />
-      ) : (
-        <audio ref={audioRef} src={playbackSource.url} className="w-full" controls />
-      )}
+      <audio ref={audioRef} src={playbackSource.url} className="w-full" controls />
       {project.stems.vocals && primaryStemKey !== "vocals" && (
         <audio ref={vocalsRef} src={project.stems.vocals.url} />
       )}

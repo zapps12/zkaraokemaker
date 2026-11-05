@@ -383,14 +383,7 @@ export function KaraokePreview({ project }: Props) {
       </div>
 
       {/* Audio elements */}
-      {primarySource?.kind === "youtube" && (
-        <YouTubeAudio
-          videoId={primarySource.videoId}
-          mediaRef={mainRef}
-          className="absolute left-3 top-3 aspect-video w-40 overflow-hidden rounded-md shadow-lg"
-        />
-      )}
-      {primarySource && primarySource.kind !== "youtube" && (
+      {primarySource && (
         <audio
           ref={mainRef}
           src={primarySource.url}
