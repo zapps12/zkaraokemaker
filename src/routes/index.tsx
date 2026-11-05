@@ -16,7 +16,6 @@ import {
   LogIn,
   FileText,
   FileUp,
-  Search,
 } from "lucide-react";
 import { downloadLrc, parseLrc } from "@/lib/export-lrc";
 

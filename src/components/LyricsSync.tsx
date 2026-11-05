@@ -304,11 +304,7 @@ export function LyricsSync({ project, setProject }: Props) {
   const heuristicSync = async () => {
     if (!project.lines.length) return;
     if (!syncSource) {
-      toast.error(
-        playbackSource?.kind === "youtube"
-          ? "Auto-sync can't listen to YouTube songs — use Space, Sing to sync, or import an .LRC"
-          : "Upload audio or stems first",
-      );
+      toast.error("Upload audio or stems first");
       return;
     }
     setSyncing(true);
@@ -495,11 +491,7 @@ export function LyricsSync({ project, setProject }: Props) {
   const autoSync = async () => {
     if (!project.lines.length) return;
     if (!syncSource) {
-      toast.error(
-        playbackSource?.kind === "youtube"
-          ? "Auto-sync can't listen to YouTube songs — use Space, Sing to sync, or import an .LRC"
-          : "Upload audio or stems first",
-      );
+      toast.error("Upload audio or stems first");
       return;
     }
     setSyncing(true);
