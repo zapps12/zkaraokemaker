@@ -5,7 +5,6 @@ import type { KaraokeProject } from "@/lib/karaoke-types";
 import { getPrimaryAudioSource, type StemKey } from "@/lib/audio-source";
 import { ensureWords, lineProgress } from "@/lib/word-timing";
 import { Button } from "@/components/ui/button";
-import { YouTubeAudio } from "@/components/YouTubeAudio";
 import logo from "@/assets/zkaraoke-logo-new.png.asset.json";
 
 interface Props {
