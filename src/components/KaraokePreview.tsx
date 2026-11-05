@@ -5,7 +5,6 @@ import type { KaraokeProject } from "@/lib/karaoke-types";
 import { getPrimaryAudioSource, type StemKey } from "@/lib/audio-source";
 import { ensureWords, lineProgress } from "@/lib/word-timing";
 import { Button } from "@/components/ui/button";
-import { YouTubeAudio } from "@/components/YouTubeAudio";
 import logo from "@/assets/zkaraoke-logo-new.png.asset.json";
 
 interface Props {
@@ -383,14 +382,7 @@ export function KaraokePreview({ project }: Props) {
       </div>
 
       {/* Audio elements */}
-      {primarySource?.kind === "youtube" && (
-        <YouTubeAudio
-          videoId={primarySource.videoId}
-          mediaRef={mainRef}
-          className="absolute left-3 top-3 aspect-video w-40 overflow-hidden rounded-md shadow-lg"
-        />
-      )}
-      {primarySource && primarySource.kind !== "youtube" && (
+      {primarySource && (
         <audio
           ref={mainRef}
           src={primarySource.url}

@@ -30,7 +30,6 @@ export interface KaraokeProject {
   instrumentalBreaks?: InstrumentalBreak[];
   audioUrl: string | null;
   audioPath?: string | null;
-  youtubeId?: string | null;
   stems: {
     vocals: StemFile | null;
     backing: StemFile | null;
@@ -59,7 +58,6 @@ export const defaultProject = (): KaraokeProject => ({
   instrumentalBreaks: [],
   audioUrl: null,
   audioPath: null,
-  youtubeId: null,
   stems: { vocals: null, backing: null, instruments: null },
   background: { type: "color", url: null, path: null, name: null, color: "#1a0b2e" },
   style: {
