@@ -711,7 +711,7 @@ async function exportWithFfmpeg(project: KaraokeProject, opts: ExportOptions) {
   const result = (await ff.readFile(out)) as Uint8Array;
   ff.terminate();
   const ext = picture.ext;
-  const blob = new Blob([result], { type: ext === "mp4" ? "video/mp4" : "video/webm" });
+  const blob = new Blob([new Uint8Array(result)], { type: ext === "mp4" ? "video/mp4" : "video/webm" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
