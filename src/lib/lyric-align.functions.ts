@@ -14,6 +14,8 @@ export interface AlignedLine {
   index: number;
   time: number;
   confidence: number;
+  /** Absolute start time of each word in the line, or null if not heard. */
+  words?: Array<number | null>;
 }
 
 /**
@@ -26,7 +28,9 @@ export const alignLyricsChunk = createServerFn({ method: "POST" })
     const apiKey = process.env["LOVABLE_API_KEY"];
     if (!apiKey) throw new Error("Missing LOVABLE_API_KEY");
 
-    const numbered = data.lines.map((t, i) => `${i}: ${t}`).join("\n");
+    const numbered = data.lines
+      .map((t, i) => `${i}: ${t}   [${t.trim().split(/\s+/).filter(Boolean).length} words]`)
+      .join("\n");
 
     const prompt = [
       `You are a forced-aligner for karaoke. You are given a ${data.chunkDurationSec.toFixed(1)} second audio excerpt of a song`,
@@ -35,7 +39,10 @@ export const alignLyricsChunk = createServerFn({ method: "POST" })
       ``,
       `Listen to the audio. For every listed line that is actually SUNG in this excerpt,`,
       `report the time in seconds (relative to the START of this excerpt, 2 decimals)`,
-      `at which the FIRST WORD of that line begins.`,
+      `at which the FIRST WORD of that line begins, AND the start time of EVERY word in that line`,
+      `(the "words" array must have exactly one entry per word, in order, using the word count shown).`,
+      `Mark a word start at the onset of its first syllable (the consonant attack), not when the vowel peaks.`,
+      `Use null for a word you cannot hear clearly.`,
       ``,
       `Rules:`,
       `- Lines are sung in the given order; times must strictly increase.`,
@@ -46,12 +53,14 @@ export const alignLyricsChunk = createServerFn({ method: "POST" })
       `- A line already underway at the excerpt start should have time 0.00.`,
       `- confidence is 0 to 1. Use less than 0.7 when the words are obscured or uncertain.`,
       `- Never invent evenly spaced times. If you are unsure, omit the line.`,
-      `- Ignore instrumental sections, intros and outros.`,
+      `- Ignore instrumental sections, intros, outros, ad-libs and backing-vocal echoes.`,
+      `- Precision matters: aim for +/- 0.05s. Listen carefully to the exact moment the singer starts.`,
+      `- Word times must increase within a line and lie between this line's start and the next line's start.`,
       ``,
       `Lyric lines:`,
       numbered,
       ``,
-      `Respond with ONLY a JSON object: {"lines":[{"index":0,"time":12.34,"confidence":0.95}]}`,
+      `Respond with ONLY a JSON object: {"lines":[{"index":0,"time":12.34,"words":[12.34,12.71,13.05],"confidence":0.95}]}`,
     ].join("\n");
 
     const res = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
@@ -76,6 +85,7 @@ export const alignLyricsChunk = createServerFn({ method: "POST" })
           },
         ],
         response_format: { type: "json_object" },
+        temperature: 0,
       }),
     });
 
@@ -112,7 +122,7 @@ export const alignLyricsChunk = createServerFn({ method: "POST" })
     }
 
     const raw = (parsed as {
-      lines?: Array<{ index?: number; time?: number; confidence?: number }>;
+      lines?: Array<{ index?: number; time?: number; confidence?: number; words?: unknown }>;
     }).lines ?? [];
     const results: AlignedLine[] = [];
     let last = -Infinity;
@@ -130,9 +140,23 @@ export const alignLyricsChunk = createServerFn({ method: "POST" })
       if (abs <= last) continue;
       last = abs;
       lastIndex = index;
+      const wordCount = data.lines[index].trim().split(/\s+/).filter(Boolean).length;
+      let words: Array<number | null> | undefined;
+      if (Array.isArray(item.words) && item.words.length === wordCount) {
+        let prevW = abs - 0.01;
+        words = item.words.map((w, wi) => {
+          const n = Number(w);
+          if (w === null || !Number.isFinite(n)) return null;
+          const a = wi === 0 ? abs : +(data.chunkStartSec + Math.max(0, n)).toFixed(2);
+          if (a <= prevW || a > abs + 20) return null;
+          prevW = a;
+          return a;
+        });
+      }
       results.push({
         index,
         time: abs,
+        words,
         confidence: Math.min(1, Math.max(0, Number.isFinite(confidence) ? confidence : 0.5)),
       });
     }
