@@ -300,6 +300,16 @@ export function LyricsSync({ project, setProject }: Props) {
 
   const [syncing, setSyncing] = useState(false);
   const [syncStatus, setSyncStatus] = useState("");
+  const [syncProgress, setSyncProgress] = useState<number | null>(null);
+  const [syncElapsed, setSyncElapsed] = useState(0);
+
+  useEffect(() => {
+    if (!syncing) return;
+    const began = Date.now();
+    setSyncElapsed(0);
+    const timer = window.setInterval(() => setSyncElapsed(Math.floor((Date.now() - began) / 1000)), 1000);
+    return () => window.clearInterval(timer);
+  }, [syncing]);
 
   const heuristicSync = async () => {
     if (!project.lines.length) return;
@@ -495,9 +505,11 @@ export function LyricsSync({ project, setProject }: Props) {
       return;
     }
     setSyncing(true);
+    setSyncProgress(0);
     setSyncStatus("Loading audio…");
     try {
       const { data: mono, duration } = await decodeToMono(syncSource.url);
+      setSyncProgress(10);
 
       const CHUNK = 40;
       const OVERLAP = 6;
@@ -513,7 +525,7 @@ export function LyricsSync({ project, setProject }: Props) {
         guard++;
         const len = Math.min(CHUNK, duration - start);
         if (len < 2) break;
-        setSyncStatus(`Listening ${Math.round((start / duration) * 100)}%`);
+        setSyncStatus(`Listening to section ${guard}…`);
         const batchStart = cursor;
         const batch = project.lines.slice(batchStart, cursor + 14).map((l) => l.text);
         const wav = encodeWavBase64(sliceChunk(mono, start, len));
@@ -527,6 +539,8 @@ export function LyricsSync({ project, setProject }: Props) {
             artist: project.artist || undefined,
           },
         });
+        // Only advance when an audio section has actually returned, not on a timer.
+        setSyncProgress((previous) => Math.max(previous ?? 10, Math.min(90, 10 + Math.floor(((start + len) / duration) * 80))));
         let lastAcceptedTime = start;
         for (const r of results) {
           const globalIdx = batchStart + r.index;
@@ -547,6 +561,10 @@ export function LyricsSync({ project, setProject }: Props) {
         start = Math.max(start + 5, Math.min(start + STEP, Math.max(anchored, start + 5)));
       }
 
+      setSyncStatus("Finishing timings…");
+      setSyncProgress(95);
+      // Let the completed listening stage paint before local timing work.
+      await new Promise<void>((resolve) => window.setTimeout(resolve, 0));
       // Discard contradictory matches instead of forcing them into the wrong order.
       let previousAccepted = -1;
       for (let i = 0; i < times.length; i++) {
@@ -563,6 +581,8 @@ export function LyricsSync({ project, setProject }: Props) {
       const timedCount = times.filter((t) => t !== null).length;
       if (timedCount === 0) {
         toast.error("Couldn't hear those lyrics — falling back to estimated timings");
+        setSyncProgress(null);
+        setSyncStatus("Estimating timings offline…");
         await heuristicSync();
         return;
       }
@@ -617,6 +637,8 @@ export function LyricsSync({ project, setProject }: Props) {
       });
       setProject({ ...project, lines: snapped });
       setNextIdx(project.lines.length);
+      setSyncProgress(100);
+      setSyncStatus("Sync complete");
       toast.success(`AI synced ${timedCount}/${project.lines.length} lines — tap a line to adjust`);
     } catch (e) {
       console.error(e);
@@ -624,11 +646,12 @@ export function LyricsSync({ project, setProject }: Props) {
       toast.message(
         `${message.replace(/^Alignment failed \(\d+\):\s*/, "AI unavailable: ").slice(0, 160)} — using offline sync instead`,
       );
-      setSyncStatus("");
+      setSyncProgress(null);
+      setSyncStatus("Estimating timings offline…");
       await heuristicSync();
       return;
     } finally {
-      setSyncStatus("");
+      setSyncing(false);
     }
   };
 
@@ -720,7 +743,7 @@ export function LyricsSync({ project, setProject }: Props) {
           variant="secondary"
           className="gap-1"
         >
-          <Wand2 className="size-4" /> {syncing ? syncStatus || "Listening…" : "AI auto-sync"}
+          {syncing ? <Wand2 className="size-4 animate-pulse" /> : <Wand2 className="size-4" />} {syncing ? "Syncing…" : "AI auto-sync"}
         </Button>
         <Button onClick={resetSync} size="sm" variant="ghost">
           <RotateCcw className="size-4" /> Reset
@@ -730,6 +753,16 @@ export function LyricsSync({ project, setProject }: Props) {
           {time.toFixed(2)}s
         </span>
       </div>
+
+      {(syncing || syncProgress === 100) && (
+        <div className="space-y-2" role="status" aria-live="polite">
+          <div className="flex flex-wrap justify-between gap-2 text-sm text-muted-foreground">
+            <span>{syncStatus}{syncing ? ` · ${syncElapsed}s elapsed` : ""}</span>
+            {syncProgress !== null && <span className="font-mono tabular-nums">{syncProgress}%</span>}
+          </div>
+          <progress className="h-2 w-full accent-primary" aria-label="Auto-sync progress" max={100} value={syncProgress ?? undefined} />
+        </div>
+      )}
 
       <div className="space-y-2 rounded-lg border border-border bg-card/40 px-3 py-3">
         <div className="flex flex-wrap items-center gap-3">
