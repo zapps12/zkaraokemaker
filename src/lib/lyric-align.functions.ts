@@ -1,5 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
+import { matchesHeardLyric } from "./lyric-match";
 
 const Input = z.object({
   audioBase64: z.string().min(16),
@@ -50,6 +51,10 @@ export const alignLyricsChunk = createServerFn({ method: "POST" })
       `- Use the surrounding numbered lines to identify the correct occurrence in the song.`,
       `- Only report lines you actually hear in this excerpt. Skip anything sung later.`,
       `- Match the exact words, not merely a similar melody or repeated chorus.`,
+      `- Before matching, independently transcribe the words you actually hear as heardText. Do not copy the supplied lyric into heardText unless it is truly audible.`,
+      `- Intro vocalizations such as "oh oh oh", "ooh", "ah", humming and wordless singing are NOT the start of an unrelated lyric. Wait for the first actual word of the supplied line.`,
+      `- Only match those vocalizations when they are explicitly written in the supplied lyric. If the line starts with "oh" followed by real words, verify the following words too; an isolated intro "oh" is not enough.`,
+      `- heardText must contain the complete matched line only, excluding preceding intro sounds. Set time to the onset of that matched line, never to preceding vocalizations. Omit incomplete or uncertain matches.`,
       `- A line already underway at the excerpt start should have time 0.00.`,
       `- confidence is 0 to 1. Use less than 0.7 when the words are obscured or uncertain.`,
       `- Never invent evenly spaced times. If you are unsure, omit the line.`,
@@ -60,7 +65,7 @@ export const alignLyricsChunk = createServerFn({ method: "POST" })
       `Lyric lines:`,
       numbered,
       ``,
-      `Respond with ONLY a JSON object: {"lines":[{"index":0,"time":12.34,"words":[12.34,12.71,13.05],"confidence":0.95}]}`,
+      `Respond with ONLY a JSON object: {"lines":[{"index":0,"heardText":"the actual words heard","time":12.34,"words":[12.34,12.71,13.05],"confidence":0.95}]}`,
     ].join("\n");
 
     const res = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
@@ -122,7 +127,7 @@ export const alignLyricsChunk = createServerFn({ method: "POST" })
     }
 
     const raw = (parsed as {
-      lines?: Array<{ index?: number; time?: number; confidence?: number; words?: unknown }>;
+      lines?: Array<{ index?: number; time?: number; confidence?: number; words?: unknown; heardText?: unknown }>;
     }).lines ?? [];
     const results: AlignedLine[] = [];
     let last = -Infinity;
@@ -134,6 +139,7 @@ export const alignLyricsChunk = createServerFn({ method: "POST" })
       const confidence = Number(item?.confidence ?? 0.5);
       if (!Number.isFinite(index) || !Number.isFinite(rel)) continue;
       if (index < 0 || index >= data.lines.length) continue;
+      if (!Number.isInteger(index) || !matchesHeardLyric(data.lines[index], item.heardText)) continue;
       if (rel < -0.5 || rel > data.chunkDurationSec + 0.5) continue;
       if (index <= lastIndex) continue;
       const abs = +(data.chunkStartSec + Math.max(0, rel)).toFixed(2);
