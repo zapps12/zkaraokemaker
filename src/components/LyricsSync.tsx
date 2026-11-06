@@ -504,6 +504,7 @@ export function LyricsSync({ project, setProject }: Props) {
       const STEP = CHUNK - OVERLAP;
       const times: Array<number | null> = project.lines.map(() => null);
       const confidences = project.lines.map(() => 0);
+      const wordTimes: Array<Array<number | null> | undefined> = project.lines.map(() => undefined);
       let cursor = 0; // first line not yet timed
       let start = 0;
       let guard = 0;
@@ -534,6 +535,7 @@ export function LyricsSync({ project, setProject }: Props) {
           if (times[globalIdx] !== null && r.confidence <= confidences[globalIdx]) continue;
           times[globalIdx] = r.time;
           confidences[globalIdx] = r.confidence;
+          wordTimes[globalIdx] = r.words;
           if (r.time > lastAcceptedTime) lastAcceptedTime = r.time;
         }
         // Advance only through lines confirmed in order, so a missed line never
@@ -593,10 +595,27 @@ export function LyricsSync({ project, setProject }: Props) {
       }
 
       const aiLines = project.lines.map((l, i) => ({ ...l, time: filled[i] ?? null }));
-      setProject({
-        ...project,
-        lines: snapLinesToAudio(aiLines, mono, 16000, duration),
+      const snapped = snapLinesToAudio(aiLines, mono, 16000, duration).map((l, i) => {
+        const wt = wordTimes[i];
+        const orig = filled[i];
+        if (!wt || times[i] === null || l.time === null || orig === null) return l;
+        // Keep the AI's per-word rhythm, shifted by any onset snap on the line start.
+        const shift = l.time - orig;
+        const nextStart = filled[i + 1] ?? duration;
+        const texts = l.text.trim().split(/\s+/).filter(Boolean);
+        let prev = l.time;
+        const words = texts.map((text, wi) => {
+          if (wi === 0) return { text, time: l.time };
+          const raw = wt[wi];
+          if (raw === null || raw === undefined) return { text, time: null };
+          const t = +(raw + shift).toFixed(2);
+          if (t <= prev || t >= nextStart + shift) return { text, time: null };
+          prev = t;
+          return { text, time: t };
+        });
+        return { ...l, words };
       });
+      setProject({ ...project, lines: snapped });
       setNextIdx(project.lines.length);
       toast.success(`AI synced ${timedCount}/${project.lines.length} lines — tap a line to adjust`);
     } catch (e) {
