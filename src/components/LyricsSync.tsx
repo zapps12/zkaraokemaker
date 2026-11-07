@@ -7,7 +7,7 @@ import { getPrimaryAudioSource, getSyncAudioSource, type StemKey } from "@/lib/a
 import { decodeToMono, encodeWavBase64, sliceChunk } from "@/lib/audio-wav";
 import { alignLyricsChunk } from "@/lib/lyric-align.functions";
 import { ensureWords, withWords } from "@/lib/word-timing";
-import { snapLinesToAudio } from "@/lib/onset-snap";
+import { applyConfirmedLyricTiming } from "@/lib/confirmed-lyric-timing";
 import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
 
@@ -311,193 +311,6 @@ export function LyricsSync({ project, setProject }: Props) {
     return () => window.clearInterval(timer);
   }, [syncing]);
 
-  const heuristicSync = async () => {
-    if (!project.lines.length) return;
-    if (!syncSource) {
-      toast.error("Upload audio or stems first");
-      return;
-    }
-    setSyncing(true);
-    try {
-      const res = await fetch(syncSource.url);
-      const buf = await res.arrayBuffer();
-      const Ctx: typeof AudioContext =
-        (
-          window as unknown as {
-            AudioContext: typeof AudioContext;
-            webkitAudioContext?: typeof AudioContext;
-          }
-        ).AudioContext ||
-        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      const ctx = new Ctx();
-      const audioBuf = await ctx.decodeAudioData(buf.slice(0));
-      const duration = audioBuf.duration;
-      const sr = audioBuf.sampleRate;
-
-      const numCh = audioBuf.numberOfChannels;
-      const mono = new Float32Array(audioBuf.length);
-      for (let c = 0; c < numCh; c++) {
-        const ch = audioBuf.getChannelData(c);
-        for (let i = 0; i < ch.length; i++) mono[i] += ch[i] / numCh;
-      }
-      ctx.close();
-
-      const lineWeights = project.lines.map((line) => {
-        const words = line.text.trim().split(/\s+/).filter(Boolean).length;
-        const syllables = (line.text.toLowerCase().match(/[aeiouy]+/g) || []).length;
-        return Math.max(1, Math.max(words, syllables * 0.75));
-      });
-      const totalWeight = lineWeights.reduce((sum, weight) => sum + weight, 0);
-      const intro = Math.min(
-        syncSource.kind === "stem" && syncSource.key === "vocals" ? 4 : 10,
-        Math.max(0.8, duration * 0.035),
-      );
-      const outro = Math.min(8, duration * 0.04);
-      const usableDuration = Math.max(1, duration - intro - outro);
-      let expectedCursor = intro;
-      const expectedTimes = lineWeights.map((weight) => {
-        const t = expectedCursor;
-        expectedCursor += (weight / totalWeight) * usableDuration;
-        return t;
-      });
-
-      const hopMs = 25;
-      const hop = Math.max(1, Math.floor((sr * hopMs) / 1000));
-      const winLen = Math.max(hop * 2, Math.floor(sr * 0.08));
-      const frames = Math.max(1, Math.floor((mono.length - winLen) / hop));
-      const energy = new Float32Array(frames);
-      const transient = new Float32Array(frames);
-      const zeroCross = new Float32Array(frames);
-
-      for (let i = 0; i < frames; i++) {
-        const start = i * hop;
-        let rms = 0;
-        let diff = 0;
-        let zc = 0;
-        let prev = mono[start] || 0;
-        for (let j = 0; j < winLen; j++) {
-          const v = mono[start + j] || 0;
-          rms += v * v;
-          diff += Math.abs(v - prev);
-          if ((v >= 0 && prev < 0) || (v < 0 && prev >= 0)) zc++;
-          prev = v;
-        }
-        energy[i] = Math.sqrt(rms / winLen);
-        transient[i] = diff / winLen;
-        zeroCross[i] = zc / winLen;
-      }
-
-      const smooth = (values: Float32Array, radius: number) => {
-        const out = new Float32Array(values.length);
-        for (let i = 0; i < values.length; i++) {
-          let sum = 0;
-          let count = 0;
-          for (let k = -radius; k <= radius; k++) {
-            const j = i + k;
-            if (j >= 0 && j < values.length) {
-              sum += values[j];
-              count++;
-            }
-          }
-          out[i] = sum / count;
-        }
-        return out;
-      };
-      const normalize = (values: Float32Array) => {
-        const sorted = Array.from(values).sort((a, b) => a - b);
-        const pct = (p: number) =>
-          sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * p))] || 0;
-        const low = pct(0.1);
-        const high = pct(0.96);
-        const range = Math.max(0.000001, high - low);
-        return Float32Array.from(values, (v) => Math.max(0, Math.min(1, (v - low) / range)));
-      };
-
-      const e = normalize(smooth(energy, 2));
-      const tr = normalize(smooth(transient, 2));
-      const z = normalize(smooth(zeroCross, 4));
-      const novelty = new Float32Array(frames);
-      for (let i = 1; i < frames; i++) {
-        const attack = Math.max(0, e[i] - e[i - 1]) * 2.1;
-        const articulation = Math.max(0, tr[i] - tr[i - 1]) * 1.5;
-        const consonants = Math.max(0, z[i] - z[i - 1]) * 0.9;
-        novelty[i] = attack + articulation + consonants + tr[i] * 0.2;
-      }
-      const curve = smooth(novelty, 2);
-      const sortedNovelty = Array.from(curve).sort((a, b) => a - b);
-      const threshold = sortedNovelty[Math.floor(sortedNovelty.length * 0.68)] || 0;
-      const minGapSec = Math.max(0.45, Math.min(2.2, (duration / project.lines.length) * 0.32));
-      const minGapFrames = Math.max(1, Math.floor((minGapSec * 1000) / hopMs));
-
-      type Candidate = { time: number; strength: number };
-      const candidates: Candidate[] = [];
-      for (let i = minGapFrames; i < frames - minGapFrames; i++) {
-        if (curve[i] < threshold) continue;
-        let isPeak = true;
-        for (let k = -minGapFrames; k <= minGapFrames; k++) {
-          if (k !== 0 && curve[i + k] > curve[i]) {
-            isPeak = false;
-            break;
-          }
-        }
-        if (!isPeak) continue;
-        const t = (i * hopMs) / 1000;
-        if (t < 0.5 || t > duration - 0.5) continue;
-        candidates.push({ time: t, strength: curve[i] });
-      }
-
-      const extraAnchors = expectedTimes.map((time, i) => ({
-        time: Math.max(0, Math.min(duration - 0.25, time)),
-        strength: 0.15 + (lineWeights[i] / Math.max(...lineWeights)) * 0.15,
-      }));
-      const anchors = [...candidates, ...extraAnchors].sort((a, b) => a.time - b.time);
-
-      const chosen: number[] = [];
-      let searchStart = 0;
-      for (let i = 0; i < project.lines.length; i++) {
-        const expected = expectedTimes[i];
-        const nextExpected = expectedTimes[i + 1] ?? duration - outro;
-        const prevExpected = expectedTimes[i - 1] ?? 0;
-        const windowStart = Math.max(
-          searchStart,
-          expected - Math.max(1.5, (expected - prevExpected) * 0.75),
-        );
-        const windowEnd = Math.min(
-          duration,
-          expected + Math.max(2.5, (nextExpected - expected) * 0.9),
-        );
-        let best = anchors.find((a) => a.time >= windowStart && a.time <= windowEnd);
-        let bestScore = Number.POSITIVE_INFINITY;
-        for (const anchor of anchors) {
-          if (anchor.time < windowStart || anchor.time > windowEnd) continue;
-          const distance =
-            Math.abs(anchor.time - expected) / Math.max(1, nextExpected - prevExpected);
-          const score = distance * 2.5 - anchor.strength;
-          if (score < bestScore) {
-            bestScore = score;
-            best = anchor;
-          }
-        }
-        const picked = best?.time ?? expected;
-        const minLineGap = Math.max(0.35, Math.min(1.2, lineWeights[i] * 0.12));
-        const fixed = Math.max(searchStart, Math.min(duration - 0.1, picked));
-        chosen.push(+fixed.toFixed(2));
-        searchStart = fixed + minLineGap;
-      }
-
-      const rough = project.lines.map((line, i) => ({ ...line, time: chosen[i] ?? null }));
-      const lines = snapLinesToAudio(rough, mono, sr, duration);
-      setProject({ ...project, lines });
-      setNextIdx(project.lines.length);
-      toast.success(`Estimated timings from ${syncSource.label} — tap any line to fine-tune`);
-    } catch (e) {
-      console.error(e);
-      toast.error("Auto-sync failed — try again");
-    } finally {
-      setSyncing(false);
-    }
-  };
-
   const autoSync = async () => {
     if (!project.lines.length) return;
     if (!syncSource) {
@@ -545,7 +358,7 @@ export function LyricsSync({ project, setProject }: Props) {
         for (const r of results) {
           const globalIdx = batchStart + r.index;
           if (globalIdx >= project.lines.length) continue;
-          if (r.confidence < 0.5) continue;
+          if (r.confidence < 0.7) continue;
           if (times[globalIdx] !== null && r.confidence <= confidences[globalIdx]) continue;
           times[globalIdx] = r.time;
           confidences[globalIdx] = r.confidence;
@@ -580,75 +393,24 @@ export function LyricsSync({ project, setProject }: Props) {
 
       const timedCount = times.filter((t) => t !== null).length;
       if (timedCount === 0) {
-        toast.error("Couldn't hear those lyrics — falling back to estimated timings");
+        toast.error("Couldn't match the actual lyrics. Your timings are unchanged — try clearer audio or sync manually.");
         setSyncProgress(null);
-        setSyncStatus("Estimating timings offline…");
-        await heuristicSync();
         return;
       }
 
-      // Fill only genuinely unmatched lines, weighted by how much is sung.
-      const filled = times.slice();
-      const weights = project.lines.map((line) => {
-        const words = line.text.trim().split(/\s+/).filter(Boolean).length;
-        const syllables = (line.text.toLowerCase().match(/[aeiouy]+/g) || []).length;
-        return Math.max(1, words, syllables * 0.75);
-      });
-      for (let i = 0; i < filled.length; i++) {
-        if (filled[i] !== null) continue;
-        let prev = i - 1;
-        while (prev >= 0 && filled[prev] === null) prev--;
-        let next = i + 1;
-        while (next < filled.length && times[next] === null) next++;
-        const prevT = prev >= 0 ? (filled[prev] as number) : 0;
-        const nextT = next < filled.length ? (times[next] as number) : duration;
-        const gapEnd = next < filled.length ? next : filled.length;
-        const totalWeight = weights
-          .slice(prev + 1, gapEnd + (next < filled.length ? 1 : 0))
-          .reduce((sum, weight) => sum + weight, 0);
-        const elapsedWeight = weights
-          .slice(prev + 1, i + 1)
-          .reduce((sum, weight) => sum + weight, 0);
-        filled[i] = +(
-          prevT + ((nextT - prevT) * elapsedWeight) / Math.max(1, totalWeight)
-        ).toFixed(2);
-      }
-
-      const aiLines = project.lines.map((l, i) => ({ ...l, time: filled[i] ?? null }));
-      const snapped = snapLinesToAudio(aiLines, mono, 16000, duration).map((l, i) => {
-        const wt = wordTimes[i];
-        const orig = filled[i];
-        if (!wt || times[i] === null || l.time === null || orig === null) return l;
-        // Keep the AI's per-word rhythm, shifted by any onset snap on the line start.
-        const shift = l.time - orig;
-        const nextStart = filled[i + 1] ?? duration;
-        const texts = l.text.trim().split(/\s+/).filter(Boolean);
-        let prev = l.time;
-        const words = texts.map((text, wi) => {
-          if (wi === 0) return { text, time: l.time };
-          const raw = wt[wi];
-          if (raw === null || raw === undefined) return { text, time: null };
-          const t = +(raw + shift).toFixed(2);
-          if (t <= prev || t >= nextStart + shift) return { text, time: null };
-          prev = t;
-          return { text, time: t };
-        });
-        return { ...l, words };
-      });
-      setProject({ ...project, lines: snapped });
-      setNextIdx(project.lines.length);
+      const matchedLines = applyConfirmedLyricTiming(project.lines, times, wordTimes, duration);
+      setProject({ ...project, lines: matchedLines });
+      const nextUntimed = matchedLines.findIndex((line) => line.time === null);
+      setNextIdx(nextUntimed < 0 ? matchedLines.length : nextUntimed);
       setSyncProgress(100);
       setSyncStatus("Sync complete");
-      toast.success(`AI synced ${timedCount}/${project.lines.length} lines — tap a line to adjust`);
+      toast.success(`Matched ${timedCount}/${project.lines.length} lyric lines — unmatched timings left unchanged`);
     } catch (e) {
       console.error(e);
       const message = e instanceof Error ? e.message : "AI sync failed";
-      toast.message(
-        `${message.replace(/^Alignment failed \(\d+\):\s*/, "AI unavailable: ").slice(0, 160)} — using offline sync instead`,
-      );
+      toast.error(`${message.replace(/^Alignment failed \(\d+\):\s*/, "AI unavailable: ").slice(0, 160)} — your timings are unchanged`);
       setSyncProgress(null);
-      setSyncStatus("Estimating timings offline…");
-      await heuristicSync();
+      setSyncStatus("");
       return;
     } finally {
       setSyncing(false);
