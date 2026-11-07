@@ -8,6 +8,7 @@ import { decodeToMono, encodeWavBase64, sliceChunk } from "@/lib/audio-wav";
 import { alignLyricsChunk } from "@/lib/lyric-align.functions";
 import { ensureWords, withWords } from "@/lib/word-timing";
 import { applyConfirmedLyricTiming } from "@/lib/confirmed-lyric-timing";
+import { isFatalSyncError, runWithRetry } from "@/lib/retry-chunk";
 import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
 
@@ -311,6 +312,35 @@ export function LyricsSync({ project, setProject }: Props) {
     return () => window.clearInterval(timer);
   }, [syncing]);
 
+  // Keep the phone screen awake while syncing; a locked screen kills the AI request.
+  // When the page comes back after being hidden, retry the current section at once.
+  const abortSectionRef = useRef<((reason: string) => void) | null>(null);
+  useEffect(() => {
+    if (!syncing) return;
+    type WakeLock = { release: () => Promise<void> };
+    const nav = navigator as Navigator & { wakeLock?: { request: (t: "screen") => Promise<WakeLock> } };
+    let lock: WakeLock | null = null;
+    let hiddenAt = 0;
+    const acquire = () => {
+      nav.wakeLock?.request("screen").then((l) => { lock = l; }).catch(() => undefined);
+    };
+    acquire();
+    const onVisibility = () => {
+      if (document.hidden) {
+        hiddenAt = Date.now();
+        return;
+      }
+      acquire();
+      if (hiddenAt && Date.now() - hiddenAt > 3000) abortSectionRef.current?.("Page was in the background");
+      hiddenAt = 0;
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibility);
+      lock?.release().catch(() => undefined);
+    };
+  }, [syncing]);
+
   const autoSync = async () => {
     if (!project.lines.length) return;
     if (!syncSource) {
@@ -333,6 +363,7 @@ export function LyricsSync({ project, setProject }: Props) {
       let cursor = 0; // first line not yet timed
       let start = 0;
       let guard = 0;
+      let stoppedEarly: string | null = null;
 
       while (start < duration && cursor < project.lines.length && guard < 200) {
         guard++;
@@ -342,16 +373,41 @@ export function LyricsSync({ project, setProject }: Props) {
         const batchStart = cursor;
         const batch = project.lines.slice(batchStart, cursor + 14).map((l) => l.text);
         const wav = encodeWavBase64(sliceChunk(mono, start, len));
-        const { results } = await alignLyricsChunk({
-          data: {
-            audioBase64: wav,
-            chunkStartSec: start,
-            chunkDurationSec: len,
-            lines: batch,
-            songName: project.songName || undefined,
-            artist: project.artist || undefined,
-          },
-        });
+        const sectionNo = guard;
+        let results: Awaited<ReturnType<typeof alignLyricsChunk>>["results"];
+        try {
+          ({ results } = await runWithRetry(
+            () =>
+              alignLyricsChunk({
+                data: {
+                  audioBase64: wav,
+                  chunkStartSec: start,
+                  chunkDurationSec: len,
+                  lines: batch,
+                  songName: project.songName || undefined,
+                  artist: project.artist || undefined,
+                },
+              }),
+            {
+              attempts: 3,
+              timeoutMs: 110_000,
+              isFatal: isFatalSyncError,
+              onAttemptStart: (abort) => {
+                abortSectionRef.current = abort;
+              },
+              onRetry: (attempt) => setSyncStatus(`Section ${sectionNo} stalled — retrying (${attempt + 1}/3)…`),
+            },
+          ));
+        } catch (sectionError) {
+          // Keep every line already matched instead of throwing the whole sync away.
+          if (times.some((t) => t !== null)) {
+            stoppedEarly = sectionError instanceof Error ? sectionError.message : "AI section failed";
+            break;
+          }
+          throw sectionError;
+        } finally {
+          abortSectionRef.current = null;
+        }
         // Only advance when an audio section has actually returned, not on a timer.
         setSyncProgress((previous) => Math.max(previous ?? 10, Math.min(90, 10 + Math.floor(((start + len) / duration) * 80))));
         let lastAcceptedTime = start;
@@ -403,8 +459,15 @@ export function LyricsSync({ project, setProject }: Props) {
       const nextUntimed = matchedLines.findIndex((line) => line.time === null);
       setNextIdx(nextUntimed < 0 ? matchedLines.length : nextUntimed);
       setSyncProgress(100);
-      setSyncStatus("Sync complete");
-      toast.success(`Matched ${timedCount}/${project.lines.length} lyric lines — unmatched timings left unchanged`);
+      if (stoppedEarly) {
+        setSyncStatus("Stopped early — matched lines kept");
+        toast.warning(
+          `Matched ${timedCount}/${project.lines.length} lines before the AI stopped responding. Press Auto-sync again to continue the rest.`,
+        );
+      } else {
+        setSyncStatus("Sync complete");
+        toast.success(`Matched ${timedCount}/${project.lines.length} lyric lines — unmatched timings left unchanged`);
+      }
     } catch (e) {
       console.error(e);
       const message = e instanceof Error ? e.message : "AI sync failed";
