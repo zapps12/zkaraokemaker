@@ -92,6 +92,8 @@ export const alignLyricsChunk = createServerFn({ method: "POST" })
         response_format: { type: "json_object" },
         temperature: 0,
       }),
+      // Fail cleanly so the browser can retry instead of waiting forever.
+      signal: AbortSignal.timeout(100_000),
     });
 
     if (!res.ok) {
