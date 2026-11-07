@@ -360,8 +360,12 @@ export function LyricsSync({ project, setProject }: Props) {
       const times: Array<number | null> = project.lines.map(() => null);
       const confidences = project.lines.map(() => 0);
       const wordTimes: Array<Array<number | null> | undefined> = project.lines.map(() => undefined);
-      let cursor = 0; // first line not yet timed
-      let start = 0;
+      // Resume after an earlier sync stopped part-way: continue from the first
+      // untimed line instead of re-listening to the whole song.
+      const firstUntimed = project.lines.findIndex((l) => l.time === null);
+      const resumeFrom = firstUntimed > 0 ? project.lines[firstUntimed - 1].time : null;
+      let cursor = firstUntimed > 0 ? firstUntimed : 0; // first line not yet timed
+      let start = resumeFrom !== null ? Math.max(0, resumeFrom - 1.5) : 0;
       let guard = 0;
       let stoppedEarly: string | null = null;
 
