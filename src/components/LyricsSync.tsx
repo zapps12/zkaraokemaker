@@ -302,6 +302,7 @@ export function LyricsSync({ project, setProject }: Props) {
   const [syncing, setSyncing] = useState(false);
   const [syncStatus, setSyncStatus] = useState("");
   const [syncProgress, setSyncProgress] = useState<number | null>(null);
+  const [syncError, setSyncError] = useState<string | null>(null);
   const [syncElapsed, setSyncElapsed] = useState(0);
 
   useEffect(() => {
@@ -348,6 +349,7 @@ export function LyricsSync({ project, setProject }: Props) {
       return;
     }
     setSyncing(true);
+    setSyncError(null);
     setSyncProgress(0);
     setSyncStatus("Loading audio…");
     try {
@@ -453,7 +455,9 @@ export function LyricsSync({ project, setProject }: Props) {
 
       const timedCount = times.filter((t) => t !== null).length;
       if (timedCount === 0) {
-        toast.error("Couldn't match the actual lyrics. Your timings are unchanged — try clearer audio or sync manually.");
+        const msg = "Couldn't match the actual lyrics. Your timings are unchanged — try clearer audio or sync manually.";
+        setSyncError(msg);
+        toast.error(msg);
         setSyncProgress(null);
         return;
       }
@@ -464,10 +468,13 @@ export function LyricsSync({ project, setProject }: Props) {
       setNextIdx(nextUntimed < 0 ? matchedLines.length : nextUntimed);
       setSyncProgress(100);
       if (stoppedEarly) {
-        setSyncStatus("Stopped early — matched lines kept");
-        toast.warning(
-          `Matched ${timedCount}/${project.lines.length} lines before the AI stopped responding. Press Auto-sync again to continue the rest.`,
-        );
+        const reason = /out of credits/i.test(stoppedEarly)
+          ? "AI credits ran out"
+          : stoppedEarly.replace(/^Alignment failed \(\d+\):\s*/, "AI unavailable: ").slice(0, 120);
+        const msg = `Stopped at line ${timedCount + 1}: ${reason}. Matched ${timedCount}/${project.lines.length} lines are kept — press AI auto-sync again later to continue from there.`;
+        setSyncStatus("Stopped early");
+        setSyncError(msg);
+        toast.warning(msg, { duration: 15000 });
       } else {
         setSyncStatus("Sync complete");
         toast.success(`Matched ${timedCount}/${project.lines.length} lyric lines — unmatched timings left unchanged`);
@@ -475,7 +482,9 @@ export function LyricsSync({ project, setProject }: Props) {
     } catch (e) {
       console.error(e);
       const message = e instanceof Error ? e.message : "AI sync failed";
-      toast.error(`${message.replace(/^Alignment failed \(\d+\):\s*/, "AI unavailable: ").slice(0, 160)} — your timings are unchanged`);
+      const msg = `${message.replace(/^Alignment failed \(\d+\):\s*/, "AI unavailable: ").slice(0, 160)} — your timings are unchanged`;
+      setSyncError(msg);
+      toast.error(msg, { duration: 15000 });
       setSyncProgress(null);
       setSyncStatus("");
       return;
@@ -591,6 +600,11 @@ export function LyricsSync({ project, setProject }: Props) {
           </div>
           <progress className="h-2 w-full accent-primary" aria-label="Auto-sync progress" max={100} value={syncProgress ?? undefined} />
         </div>
+      )}
+      {!syncing && syncError && (
+        <p role="alert" className="rounded-lg border border-destructive/50 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+          {syncError}
+        </p>
       )}
 
       <div className="space-y-2 rounded-lg border border-border bg-card/40 px-3 py-3">
